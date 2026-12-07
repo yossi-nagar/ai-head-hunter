@@ -3,10 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createServer } from "../src/server.js";
-import { fetchGreenhouse } from "../src/sources/greenhouse.js";
-import { fetchLever } from "../src/sources/lever.js";
+import { defaultSources, searchAll } from "../src/sources/index.js";
+import { matchesFilters } from "../src/sources/text.js";
 
 let client: Client;
 
@@ -23,16 +23,20 @@ beforeAll(async () => {
   await client.connect(clientT);
 });
 
+beforeEach(() => {
+  delete process.env.RAPIDAPI_KEY;
+});
+
 describe("MCP server", () => {
   it("lists the four tools", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(["fetch_postings", "get_my_cv", "list_results", "save_results"]);
   });
 
-  it("fetches and filters sample postings", async () => {
+  it("fetch_postings needs no companies (sample source, filtered)", async () => {
     const res = await client.callTool({
       name: "fetch_postings",
-      arguments: { source: "sample", companies: ["*"], keyword: "typescript", location: "remote" },
+      arguments: { sources: ["sample"], query: "typescript", location: "remote" },
     });
     const { postings, errors } = res.structuredContent as { postings: { id: string }[]; errors: unknown[] };
     expect(errors).toEqual([]);
@@ -69,37 +73,101 @@ describe("MCP server", () => {
   });
 });
 
-describe("live sources (mocked HTTP)", () => {
-  const mockFetch = (body: unknown, status = 200) =>
-    (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+// ------------------------------------------------------------------ search across all employers
+/** Fake HTTP: routes by host so each source gets its own canned response. */
+function fakeFetch(routes: Record<string, unknown | Error>): typeof fetch {
+  return (async (input: string | URL) => {
+    const host = new URL(String(input)).host;
+    const body = routes[host];
+    if (body === undefined) return new Response("not found", { status: 404 });
+    if (body instanceof Error) throw body;
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as unknown as typeof fetch;
+}
 
-  it("normalizes Greenhouse jobs and strips escaped HTML", async () => {
-    const postings = await fetchGreenhouse(
-      { company: "acme", limit: 10 },
-      mockFetch({
-        jobs: [
-          {
-            id: 42,
-            title: "Frontend Engineer",
-            absolute_url: "https://boards.greenhouse.io/acme/jobs/42",
-            location: { name: "Tel Aviv" },
-            content: "&lt;p&gt;React &amp;amp; TypeScript&lt;/p&gt;",
-          },
-        ],
+const today = new Date().toISOString();
+
+const ROUTES = {
+  "remotive.com": {
+    jobs: [
+      { id: 1, url: "https://remotive.com/1", title: "Senior React Engineer", company_name: "Acme", publication_date: today, candidate_required_location: "Worldwide", description: "<p>React &amp; TypeScript</p>" },
+      { id: 2, url: "https://remotive.com/2", title: "React Developer", company_name: "UsOnly", publication_date: today, candidate_required_location: "USA", description: "React" },
+    ],
+  },
+  "remoteok.com": [
+    { legal: "API Terms of Service: link back" },
+    { id: "9", epoch: Math.floor(Date.now() / 1000), company: "Acme", position: "Senior React Engineer", tags: ["react"], description: "dup of remotive", location: "", url: "https://remoteok.com/remote-jobs/9" },
+    { id: "10", epoch: Math.floor(Date.now() / 1000), company: "Globex", position: "Frontend Lead", tags: ["react", "typescript"], description: "lead", location: "Israel", url: "https://remoteok.com/remote-jobs/10" },
+  ],
+  "himalayas.app": new Error("socket hang up"),
+};
+
+describe("searchAll", () => {
+  it("defaults to every free search source; jsearch is skipped without a key", () => {
+    expect(defaultSources()).toEqual(["remotive", "remoteok", "himalayas"]);
+    process.env.RAPIDAPI_KEY = "x";
+    expect(defaultSources()).toContain("jsearch");
+  });
+
+  it("searches all employers, filters, de-duplicates and tolerates a failing source", async () => {
+    const res = await searchAll({ query: "react", location: "Israel", limit: 20 }, fakeFetch(ROUTES));
+
+    // UsOnly is filtered out by location; Acme appears on two boards but is kept once; Worldwide passes.
+    expect(res.postings.map((p) => `${p.company}:${p.title}`).sort()).toEqual([
+      "Acme:Senior React Engineer",
+      "Globex:Frontend Lead",
+    ]);
+    expect(res.postings.find((p) => p.company === "Acme")?.description).toBe("React & TypeScript");
+    expect(res.errors).toEqual([{ source: "himalayas", error: "socket hang up" }]);
+    expect(res.skipped).toEqual([]); // jsearch is not a default when no key is set
+  });
+
+  it("reports jsearch as skipped when asked for explicitly without a key", async () => {
+    const res = await searchAll({ sources: ["jsearch"], limit: 5 }, fakeFetch({}));
+    expect(res.skipped).toEqual([{ source: "jsearch", reason: "RAPIDAPI_KEY is not set" }]);
+  });
+
+  it("uses JSearch with the key and passes location in the query", async () => {
+    process.env.RAPIDAPI_KEY = "x";
+    let calledUrl = "";
+    const f = (async (input: string | URL) => {
+      calledUrl = String(input);
+      return new Response(
+        JSON.stringify({
+          data: [{ job_id: "j1", job_title: "Frontend Engineer", employer_name: "Wix", job_city: "Tel Aviv-Yafo", job_country: "IL", job_apply_link: "https://x", job_description: "React" }],
+        }),
+      );
+    }) as unknown as typeof fetch;
+    const res = await searchAll({ sources: ["jsearch"], query: "frontend react", location: "Israel", postedWithinDays: 7, limit: 10 }, f);
+    expect(decodeURIComponent(calledUrl).replace(/\+/g, " ")).toContain("query=frontend react in Israel");
+    expect(calledUrl).toContain("date_posted=week");
+    expect(res.postings[0]).toMatchObject({ id: "jsearch:j1", company: "Wix", location: "Tel Aviv-Yafo, IL" });
+  });
+
+  it("companies are optional, and when given they read company boards", async () => {
+    const res = await searchAll(
+      { companies: ["acme"], limit: 10 },
+      fakeFetch({
+        "boards-api.greenhouse.io": { jobs: [{ id: 42, title: "Frontend Engineer", absolute_url: "https://gh/42", location: { name: "Tel Aviv" }, content: "&lt;p&gt;React&lt;/p&gt;" }] },
+        "api.lever.co": new Error("boom"),
       }),
     );
-    expect(postings[0]).toMatchObject({ id: "greenhouse:42", location: "Tel Aviv", description: "React & TypeScript" });
+    expect(res.postings.map((p) => p.id)).toEqual(["greenhouse:42"]);
+    expect(res.errors).toEqual([{ source: "lever:acme", error: "boom" }]);
   });
+});
 
-  it("normalizes Lever postings", async () => {
-    const postings = await fetchLever(
-      { company: "acme", limit: 10 },
-      mockFetch([{ id: "abc", text: "AI Engineer", hostedUrl: "https://jobs.lever.co/acme/abc", categories: { location: "Remote" }, descriptionPlain: "Agents" }]),
-    );
-    expect(postings[0]).toMatchObject({ id: "lever:abc", title: "AI Engineer", location: "Remote" });
+describe("matchesFilters", () => {
+  const p = { title: "React Dev", description: "typescript", location: "Germany", postedAt: "2020-01-01" };
+  it("needs every keyword", () => {
+    expect(matchesFilters(p, { query: "react typescript" })).toBe(true);
+    expect(matchesFilters(p, { query: "react python" })).toBe(false);
   });
-
-  it("throws a clear error on HTTP failure", async () => {
-    await expect(fetchLever({ company: "nope", limit: 5 }, mockFetch({}, 404))).rejects.toThrow(/HTTP 404/);
+  it("drops old postings", () => {
+    expect(matchesFilters(p, { postedWithinDays: 7 })).toBe(false);
+  });
+  it("keeps worldwide postings for any location", () => {
+    expect(matchesFilters({ ...p, location: "Worldwide" }, { location: "Israel" })).toBe(true);
+    expect(matchesFilters(p, { location: "Israel" })).toBe(false);
   });
 });

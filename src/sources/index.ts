@@ -1,12 +1,80 @@
-import type { FetchOptions, Posting } from "../types.js";
-import { fetchGreenhouse } from "./greenhouse.js";
-import { fetchLever } from "./lever.js";
-import { fetchSample } from "./sample.js";
+import type { Posting, SearchOptions, Source, SourceName } from "../types.js";
+import { greenhouse } from "./greenhouse.js";
+import { jsearch } from "./jsearch.js";
+import { lever } from "./lever.js";
+import { himalayas, remoteok, remotive } from "./remote-boards.js";
+import { sample } from "./sample.js";
 
-export type SourceName = Posting["source"];
+export const SOURCES: Record<SourceName, Source> = { jsearch, remotive, remoteok, himalayas, greenhouse, lever, sample };
 
-export const SOURCES: Record<SourceName, (opts: FetchOptions) => Promise<Posting[]>> = {
-  greenhouse: (o) => fetchGreenhouse(o),
-  lever: (o) => fetchLever(o),
-  sample: fetchSample,
-};
+/** Default when the caller names no sources: every search source that is usable right now. */
+export function defaultSources(): SourceName[] {
+  return Object.values(SOURCES)
+    .filter((s) => s.kind === "search" && !s.unavailable?.())
+    .map((s) => s.name);
+}
+
+export interface SearchRequest extends Omit<SearchOptions, "company"> {
+  sources?: SourceName[];
+  companies?: string[];
+}
+
+export interface SearchResponse {
+  postings: Posting[];
+  errors: { source: string; error: string }[];
+  skipped: { source: string; reason: string }[];
+  stats: { source: string; count: number }[];
+}
+
+/**
+ * Fan out to all requested sources in parallel, tolerate partial failure, and de-duplicate
+ * the same job seen on several boards (same company + title).
+ */
+export async function searchAll(req: SearchRequest, fetchImpl?: typeof fetch): Promise<SearchResponse> {
+  const companies = req.companies?.filter(Boolean) ?? [];
+  // Companies given and no sources named → the user means company boards.
+  const names = req.sources?.length ? req.sources : companies.length ? (["greenhouse", "lever"] as SourceName[]) : defaultSources();
+
+  type Job = { label: string; run: () => Promise<Posting[]> };
+  const jobs: Job[] = [];
+  const skipped: SearchResponse["skipped"] = [];
+  const base: SearchOptions = { query: req.query, location: req.location, postedWithinDays: req.postedWithinDays, limit: req.limit };
+
+  for (const name of names) {
+    const src = SOURCES[name];
+    const reason = src.unavailable?.();
+    if (reason) {
+      skipped.push({ source: name, reason });
+    } else if (src.kind === "board") {
+      if (!companies.length) skipped.push({ source: name, reason: "needs `companies`" });
+      for (const company of companies)
+        jobs.push({ label: `${name}:${company}`, run: () => src.fetch({ ...base, company }, fetchImpl) });
+    } else {
+      jobs.push({ label: name, run: () => src.fetch(base, fetchImpl) });
+    }
+  }
+
+  const settled = await Promise.allSettled(jobs.map((j) => j.run()));
+  const errors: SearchResponse["errors"] = [];
+  const stats: SearchResponse["stats"] = [];
+  const seen = new Set<string>();
+  const postings: Posting[] = [];
+
+  settled.forEach((r, i) => {
+    const label = jobs[i]!.label;
+    if (r.status === "rejected") {
+      errors.push({ source: label, error: String(r.reason?.message ?? r.reason) });
+      return;
+    }
+    stats.push({ source: label, count: r.value.length });
+    for (const p of r.value) {
+      const key = `${p.company}|${p.title}`.toLowerCase().replace(/[^a-z0-9|]+/g, " ").trim();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      postings.push(p);
+    }
+  });
+
+  postings.sort((a, b) => (b.postedAt ?? "").localeCompare(a.postedAt ?? ""));
+  return { postings, errors, skipped, stats };
+}
