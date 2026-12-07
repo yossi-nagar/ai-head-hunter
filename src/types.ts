@@ -1,9 +1,12 @@
 import { z } from "zod";
 
+export const SOURCE_NAMES = ["jsearch", "remotive", "remoteok", "himalayas", "greenhouse", "lever", "sample"] as const;
+export type SourceName = (typeof SOURCE_NAMES)[number];
+
 /** One job posting, normalized across all sources. */
 export const PostingSchema = z.object({
-  id: z.string().describe("Stable id, prefixed with the source, e.g. greenhouse:12345"),
-  source: z.enum(["greenhouse", "lever", "sample"]),
+  id: z.string().describe("Stable id, prefixed with the source, e.g. remotive:12345"),
+  source: z.enum(SOURCE_NAMES),
   company: z.string(),
   title: z.string(),
   location: z.string(),
@@ -25,9 +28,26 @@ export const ResultSchema = z.object({
 });
 export type Result = z.infer<typeof ResultSchema>;
 
-export interface FetchOptions {
-  company: string;
-  keyword?: string;
+export interface SearchOptions {
+  /** Keywords, e.g. "react typescript". All words must match (title or description). */
+  query?: string;
+  /** e.g. "Israel", "Tel Aviv", "Remote". */
   location?: string;
+  /** Only postings newer than this many days (when the source gives a date). */
+  postedWithinDays?: number;
+  /** Max postings this source may return. */
   limit: number;
+  /** Only for company-board sources (greenhouse, lever). */
+  company?: string;
+}
+
+/** A job source. Search sources cover every employer; board sources need a company slug. */
+export interface Source {
+  name: SourceName;
+  kind: "search" | "board" | "offline";
+  /** Shown in tool output so the agent/user knows what each source covers. */
+  coverage: string;
+  /** Returns a reason string if the source can't be used right now (e.g. missing API key). */
+  unavailable?: () => string | undefined;
+  fetch: (opts: SearchOptions, fetchImpl?: typeof fetch) => Promise<Posting[]>;
 }

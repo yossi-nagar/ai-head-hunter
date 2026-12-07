@@ -1,5 +1,5 @@
-import type { FetchOptions, Posting } from "../types.js";
-import { htmlToText, matchesFilters, truncate } from "./text.js";
+import type { Posting, Source } from "../types.js";
+import { getJson, htmlToText, matchesFilters, truncate } from "./text.js";
 
 interface GreenhouseJob {
   id: number;
@@ -10,29 +10,29 @@ interface GreenhouseJob {
   content?: string;
 }
 
-/**
- * Greenhouse public job board API (no auth).
- * `company` is the board token, e.g. https://boards.greenhouse.io/<token>
- */
-export async function fetchGreenhouse(opts: FetchOptions, fetchImpl = fetch): Promise<Posting[]> {
-  const url = `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(opts.company)}/jobs?content=true`;
-  const res = await fetchImpl(url);
-  if (!res.ok) throw new Error(`Greenhouse board "${opts.company}" returned HTTP ${res.status}`);
-  const body = (await res.json()) as { jobs?: GreenhouseJob[] };
-
-  return (body.jobs ?? [])
-    .map(
-      (j): Posting => ({
-        id: `greenhouse:${j.id}`,
-        source: "greenhouse",
-        company: opts.company,
-        title: j.title,
-        location: j.location?.name ?? "Unknown",
-        url: j.absolute_url,
-        postedAt: j.updated_at,
-        description: truncate(htmlToText(j.content ?? "")),
-      }),
-    )
-    .filter((p) => matchesFilters(p, opts.keyword, opts.location))
-    .slice(0, opts.limit);
-}
+/** Greenhouse public job board API (no auth). `company` is the board token: boards.greenhouse.io/<token> */
+export const greenhouse: Source = {
+  name: "greenhouse",
+  kind: "board",
+  coverage: "One company's Greenhouse board per slug. Use only when you want specific companies.",
+  async fetch(opts, fetchImpl = fetch) {
+    if (!opts.company) throw new Error("greenhouse needs a company board token");
+    const url = `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(opts.company)}/jobs?content=true`;
+    const body = await getJson<{ jobs?: GreenhouseJob[] }>(url, fetchImpl);
+    return (body.jobs ?? [])
+      .map(
+        (j): Posting => ({
+          id: `greenhouse:${j.id}`,
+          source: "greenhouse",
+          company: opts.company!,
+          title: j.title,
+          location: j.location?.name ?? "Unknown",
+          url: j.absolute_url,
+          postedAt: j.updated_at,
+          description: truncate(htmlToText(j.content ?? "")),
+        }),
+      )
+      .filter((p) => matchesFilters(p, opts))
+      .slice(0, opts.limit);
+  },
+};

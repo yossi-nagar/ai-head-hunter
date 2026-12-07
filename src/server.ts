@@ -1,8 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { SOURCES } from "./sources/index.js";
+import { SOURCES, searchAll } from "./sources/index.js";
 import { listResults, readCv, saveResults } from "./storage.js";
-import { PostingSchema, ResultSchema, type Posting } from "./types.js";
+import { PostingSchema, ResultSchema, SOURCE_NAMES } from "./types.js";
 
 /** Helper: return the same data as text (for any client) and as structuredContent (for typed clients). */
 function ok<T extends Record<string, unknown>>(data: T) {
@@ -19,37 +19,40 @@ export function createServer(): McpServer {
   server.registerTool(
     "fetch_postings",
     {
-      title: "Fetch job postings",
+      title: "Search job postings",
       description:
-        "Fetch open job postings from public company job boards and return them in one normalized format. " +
-        "Use source 'greenhouse' with board tokens (boards.greenhouse.io/<token>), 'lever' with site names " +
-        "(jobs.lever.co/<name>), or 'sample' with company '*' for offline demo data. " +
-        "Several companies are fetched in parallel; a failing company is reported in `errors` and does not fail the call.",
+        "Search open job postings across ALL employers and return them in one normalized, de-duplicated list. " +
+        "By default it searches every available job-search source in parallel: " +
+        Object.values(SOURCES)
+          .filter((s) => s.kind === "search")
+          .map((s) => `'${s.name}' (${s.coverage})`)
+          .join("; ") +
+        ". Optionally pass `companies` to also read specific Greenhouse/Lever company boards, " +
+        "or sources ['sample'] for offline demo data. " +
+        "Sources that fail or are not configured are listed in `errors` / `skipped` and never fail the whole call.",
       inputSchema: {
-        source: z.enum(["greenhouse", "lever", "sample"]),
-        companies: z.array(z.string().min(1)).min(1).max(20).describe("Board tokens / site names, or ['*'] for sample"),
-        keyword: z.string().optional().describe("All words must appear in title or description, e.g. 'react typescript'"),
-        location: z.string().optional().describe("Substring match on location, e.g. 'Tel Aviv' or 'Remote'"),
-        limit: z.number().int().min(1).max(50).default(10).describe("Max postings per company"),
+        query: z.string().optional().describe("Role and skills, e.g. 'senior frontend react'. Every word must match."),
+        location: z
+          .string()
+          .optional()
+          .describe("e.g. 'Israel', 'Tel Aviv'. Worldwide remote postings are always kept."),
+        postedWithinDays: z.number().int().min(1).max(90).optional().describe("Only fresh postings, e.g. 7"),
+        sources: z.array(z.enum(SOURCE_NAMES)).optional().describe("Leave empty to search all available sources"),
+        companies: z
+          .array(z.string().min(1))
+          .max(20)
+          .optional()
+          .describe("Optional Greenhouse/Lever slugs, only when you want specific companies"),
+        limit: z.number().int().min(1).max(50).default(20).describe("Max postings per source"),
       },
       outputSchema: {
         postings: z.array(PostingSchema),
-        errors: z.array(z.object({ company: z.string(), error: z.string() })),
+        errors: z.array(z.object({ source: z.string(), error: z.string() })),
+        skipped: z.array(z.object({ source: z.string(), reason: z.string() })),
+        stats: z.array(z.object({ source: z.string(), count: z.number() })),
       },
     },
-    async ({ source, companies, keyword, location, limit }) => {
-      const fetcher = SOURCES[source];
-      const settled = await Promise.allSettled(
-        companies.map((company) => fetcher({ company, keyword, location, limit })),
-      );
-      const postings: Posting[] = [];
-      const errors: { company: string; error: string }[] = [];
-      settled.forEach((r, i) => {
-        if (r.status === "fulfilled") postings.push(...r.value);
-        else errors.push({ company: companies[i]!, error: String(r.reason?.message ?? r.reason) });
-      });
-      return ok({ postings, errors });
-    },
+    async (args) => ok({ ...(await searchAll(args)) }),
   );
 
   // ---------------------------------------------------------------- get_my_cv

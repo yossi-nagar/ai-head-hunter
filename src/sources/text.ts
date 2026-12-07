@@ -23,17 +23,40 @@ export function truncate(text: string, max = MAX_DESCRIPTION_CHARS): string {
   return text.length <= max ? text : text.slice(0, max) + " …[truncated]";
 }
 
-/** Case-insensitive filter on title/description and location. */
+/** Locations on remote boards that mean "anyone can apply". */
+const GLOBAL_LOCATIONS = /worldwide|anywhere|global|^remote$|^$/i;
+
+/**
+ * Shared client-side filters. Keyword: all words must appear in title or description.
+ * Location: substring match, but worldwide/anywhere postings always pass.
+ * Date: dropped only when the posting has a date and it is too old.
+ */
 export function matchesFilters(
-  p: { title: string; description: string; location: string },
-  keyword?: string,
-  location?: string,
+  p: { title: string; description: string; location: string; postedAt?: string },
+  opts: { query?: string; location?: string; postedWithinDays?: number },
 ): boolean {
-  if (keyword) {
-    const words = keyword.toLowerCase().split(/\s+/).filter(Boolean);
+  if (opts.query) {
+    const words = opts.query.toLowerCase().split(/\s+/).filter(Boolean);
     const hay = `${p.title} ${p.description}`.toLowerCase();
     if (!words.every((w) => hay.includes(w))) return false;
   }
-  if (location && !p.location.toLowerCase().includes(location.toLowerCase())) return false;
+  if (opts.location) {
+    const loc = p.location.trim();
+    if (!loc.toLowerCase().includes(opts.location.toLowerCase()) && !GLOBAL_LOCATIONS.test(loc)) return false;
+  }
+  if (opts.postedWithinDays && p.postedAt) {
+    const ageDays = (Date.now() - new Date(p.postedAt).getTime()) / 86_400_000;
+    if (Number.isFinite(ageDays) && ageDays > opts.postedWithinDays) return false;
+  }
   return true;
+}
+
+export async function getJson<T>(url: string, fetchImpl: typeof fetch, init?: RequestInit): Promise<T> {
+  const res = await fetchImpl(url, {
+    ...init,
+    headers: { "User-Agent": "ai-head-hunter (github.com/yossi-nagar/ai-head-hunter)", ...init?.headers },
+    signal: init?.signal ?? AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
+  return (await res.json()) as T;
 }

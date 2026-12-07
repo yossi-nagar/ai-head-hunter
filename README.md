@@ -15,7 +15,8 @@ Run it on demand from Claude Desktop, Claude Code, or a web UI: it finds job pos
    │fetch_postings│ get_my_cv  │ save_results │ list_results │
    └──────┬───────┴────────────┴──────────────┴──────────────┘
           ▼
-  Greenhouse · Lever · sample data
+  JSearch (LinkedIn/Indeed/Glassdoor via Google Jobs) · Remotive · Remote OK · Himalayas
+  + optional Greenhouse / Lever company boards · offline sample data
 ```
 
 ## Status
@@ -32,7 +33,7 @@ Run it on demand from Claude Desktop, Claude Code, or a web UI: it finds job pos
 
 | Tool | What it does |
 |------|--------------|
-| `fetch_postings` | Fetches postings from Greenhouse boards, Lever sites, or offline sample data, in parallel, with keyword and location filters. Per-company failures are returned in `errors` instead of failing the call. |
+| `fetch_postings` | Searches **all employers** across every configured job source in parallel, with `query`, `location` and `postedWithinDays` filters. Duplicates across boards are removed. `companies` is optional and adds specific Greenhouse/Lever boards. Failing or unconfigured sources show up in `errors` / `skipped` instead of failing the call. |
 | `get_my_cv` | Returns your CV from `data/cv.md` (git-ignored), or the example CV. |
 | `save_results` | Saves scored postings and pitches from a run, sorted by score. |
 | `list_results` | Lists past runs with their top match. |
@@ -43,7 +44,7 @@ Every tool has a Zod input **and** output schema, so clients get validated, type
 
 ```bash
 npm install
-npm test          # 8 tests, including a real MCP client over an in-memory transport
+npm test          # 13 tests, including a real MCP client over an in-memory transport
 npm run build
 npm run inspect   # opens the MCP Inspector in your browser to call tools by hand
 ```
@@ -63,7 +64,8 @@ Settings → Developer → Edit Config, then add:
   "mcpServers": {
     "ai-head-hunter": {
       "command": "node",
-      "args": ["/ABSOLUTE/PATH/TO/ai-head-hunter/dist/index.js"]
+      "args": ["/ABSOLUTE/PATH/TO/ai-head-hunter/dist/index.js"],
+      "env": { "RAPIDAPI_KEY": "your-rapidapi-key" }
     }
   }
 }
@@ -71,18 +73,28 @@ Settings → Developer → Edit Config, then add:
 
 Restart Claude Desktop and try:
 
-> Get my CV, fetch sample postings for company `*`, score each one 0–100 for fit with short reasons, and save the results as "first-run".
+> Get my CV, search for senior frontend or AI engineer jobs in Israel posted in the last 7 days, score each one 0–100 for fit with short reasons, and save the results as "first-run".
 
 ### Connect to Claude Code
 
 ```bash
-claude mcp add ai-head-hunter -- node /ABSOLUTE/PATH/TO/ai-head-hunter/dist/index.js
+claude mcp add ai-head-hunter -e RAPIDAPI_KEY=your-key -- node /ABSOLUTE/PATH/TO/ai-head-hunter/dist/index.js
 ```
 
-## Finding company slugs
+## Job sources
 
-- Greenhouse: `https://boards.greenhouse.io/<token>` → use `<token>`
-- Lever: `https://jobs.lever.co/<name>` → use `<name>`
+| Source | Covers | Key |
+|--------|--------|-----|
+| `jsearch` | All employers, any country: LinkedIn, Indeed, Glassdoor and company sites via Google for Jobs. **The main source for on-site / hybrid jobs in Israel.** | `RAPIDAPI_KEY` (free tier on RapidAPI → subscribe to "JSearch") |
+| `remotive` | Remote jobs, all employers | none |
+| `remoteok` | Remote jobs, all employers (credit Remote OK and link to its posting URL) | none |
+| `himalayas` | Remote jobs, all employers | none |
+| `greenhouse` / `lever` | One company's board per slug, only when you pass `companies` | none |
+| `sample` | 8 fictional postings for offline demos and evals | none |
+
+With no `sources` argument, every free source runs, plus `jsearch` when `RAPIDAPI_KEY` is set.
+
+Company slugs: `boards.greenhouse.io/<token>` and `jobs.lever.co/<name>`.
 
 ## Project layout
 
@@ -92,7 +104,8 @@ src/
   server.ts         MCP server and tool definitions
   types.ts          Zod schemas (Posting, Result)
   storage.ts        CV and results on disk (DATA_DIR overrides data/)
-  sources/          greenhouse, lever, sample, plus HTML-to-text helpers
+  sources/          jsearch, remote-boards (remotive, remoteok, himalayas),
+                    greenhouse, lever, sample; index.ts fans out + de-dupes
 data/
   cv.example.md     template CV
   sample-postings.json  offline postings, reused later as the eval set
