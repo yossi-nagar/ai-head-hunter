@@ -1,0 +1,74 @@
+[
+  {
+    "id": "sample:1",
+    "company": "Lumen Labs",
+    "title": "Senior Frontend Engineer (React, TypeScript)",
+    "location": "Tel Aviv, Israel (Hybrid)",
+    "url": "https://example.com/jobs/1",
+    "postedAt": "2026-12-01",
+    "description": "Build our customer-facing web app in React and TypeScript. 6+ years frontend experience, strong performance and accessibility skills. Nice to have: Node.js, AWS, experience with LLM-powered features."
+  },
+  {
+    "id": "sample:2",
+    "company": "Agentic AI Co",
+    "title": "AI Engineer - Agents & MCP",
+    "location": "Remote (EMEA)",
+    "url": "https://example.com/jobs/2",
+    "postedAt": "2026-12-03",
+    "description": "Design and ship multi-agent workflows with tool use. Build MCP servers that connect agents to internal systems. TypeScript or Python, cloud deployment on AWS, writing evals for LLM output. Product-minded engineers with strong web background welcome."
+  },
+  {
+    "id": "sample:3",
+    "company": "Northwind Cloud",
+    "title": "Full-Stack Engineer, Growth",
+    "location": "Herzliya, Israel",
+    "url": "https://example.com/jobs/3",
+    "postedAt": "2026-11-28",
+    "description": "Own landing pages, A/B tests and signup funnels end to end. React, Next.js, TypeScript, Node.js on AWS Lambda. Experience with marketing sites and conversion optimization is a big plus."
+  },
+  {
+    "id": "sample:4",
+    "company": "DeepVision",
+    "title": "Senior Computer Vision Researcher",
+    "location": "Haifa, Israel",
+    "url": "https://example.com/jobs/4",
+    "postedAt": "2026-11-20",
+    "description": "PhD in computer vision or related field. Publish and deploy state-of-the-art detection models. PyTorch, CUDA, large-scale training."
+  },
+  {
+    "id": "sample:5",
+    "company": "Lumen Labs",
+    "title": "Platform / DevOps Engineer",
+    "location": "Tel Aviv, Israel",
+    "url": "https://example.com/jobs/5",
+    "postedAt": "2026-11-30",
+    "description": "Run our AWS infrastructure: Terraform, EKS, observability, cost control. On-call rotation. Some TypeScript for internal tools."
+  },
+  {
+    "id": "sample:6",
+    "company": "Shopwise",
+    "title": "Frontend Tech Lead",
+    "location": "Remote (Israel)",
+    "url": "https://example.com/jobs/6",
+    "postedAt": "2026-12-04",
+    "description": "Lead a team of 5 frontend engineers. React, TypeScript, design systems, micro-frontends. 10+ years experience, mentoring and architecture ownership."
+  },
+  {
+    "id": "sample:7",
+    "company": "FinEdge",
+    "title": "Junior Java Developer",
+    "location": "Ramat Gan, Israel",
+    "url": "https://example.com/jobs/7",
+    "postedAt": "2026-11-25",
+    "description": "0-2 years experience. Java, Spring Boot, SQL. Great place to start your career in fintech."
+  },
+  {
+    "id": "sample:8",
+    "company": "Agentic AI Co",
+    "title": "Developer Advocate, AI Tools",
+    "location": "Remote",
+    "url": "https://example.com/jobs/8",
+    "postedAt": "2026-12-02",
+    "description": "Build demos, sample apps and tutorials for our agent platform. Strong JavaScript/TypeScript, React, public speaking and writing. Experience with MCP or LLM APIs required."
+  }
+]

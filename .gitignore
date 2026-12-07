@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+*.log
+
+# Personal data stays local
+data/cv.md
+data/results/

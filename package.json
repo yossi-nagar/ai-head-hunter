@@ -1,0 +1,39 @@
+{
+  "name": "ai-head-hunter",
+  "version": "0.1.0",
+  "description": "Multi-agent job hunter: an MCP server plus a team of Claude agents that find, score and tailor applications for job postings.",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "inspect": "npx @modelcontextprotocol/inspector tsx src/index.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yossi-nagar/ai-head-hunter.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yossi-nagar/ai-head-hunter/issues"
+  },
+  "homepage": "https://github.com/yossi-nagar/ai-head-hunter#readme",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "bin": {
+    "ai-head-hunter-mcp": "dist/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
