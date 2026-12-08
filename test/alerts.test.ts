@@ -148,6 +148,14 @@ describe("alert email parsers", () => {
     expect(jobs[0]!.description).toContain("דרוש ניסיון ב-AI");
   });
 
+  it("takes the AllJobs description from the plain text when the HTML card only has the job type", () => {
+    const href = "https://www.alljobs.co.il/User/MailsRedirect/X.aspx?UserID=1&JobID=8000008_99_AlertPackage";
+    const html = `<div><div>Dev</div><div>חברה: Acme</div><div>מקום העבודה: חיפה</div><div>סוג משרה: משרה מלאה</div><a href="${href}"><img></a></div>`;
+    const text = `Dev חברה: Acme מקום העבודה: חיפה סוג משרה: משרה מלאה\n\nReact and Node... לצפייה במשרה\n[${href}]\n`;
+    const [job] = parseAlertEmail({ ...alljobs, html, text }, "alljobs");
+    expect(job).toMatchObject({ title: "Dev", company: "Acme", description: "סוג משרה: משרה מלאה\nReact and Node..." });
+  });
+
   it("falls back to the plain text when an AllJobs card cannot be read from the HTML", () => {
     const href = (id: number) => `https://www.alljobs.co.il/User/MailsRedirect/X.aspx?UserID=1&JobID=${id}_99_AlertPackage&JobIDs=8000006,8000007`;
     const html = [8000006, 8000007].map((id) => `<a href="${href(id)}">לצפייה במשרה</a>`).join("");
@@ -233,6 +241,11 @@ describe("searchAlerts", () => {
     expect(res.postings).toHaveLength(1);
     expect(res.postings[0]!.description).toContain("React");
     expect(res.postings[0]!.postedAt).toBe("2026-12-08T16:00:00.000Z");
+    expect(res.postings[0]!.company).toBe("Acme");
+
+    const cut = { ...digest, html: digest.html.replace("Acme", "חברת הייטק...") };
+    const res2 = await searchAlerts({ sites: ["alljobs"], days: 7, maxEmails: 40, limit: 50 }, async () => [cut, alljobs]);
+    expect(res2.postings[0]!.company).toBe("חברת הייטק מובילה");
   });
 
   it("reports a site with no alert emails", async () => {

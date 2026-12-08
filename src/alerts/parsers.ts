@@ -171,7 +171,7 @@ function readCard(a: HTMLElement, id: string, site: AlertSite): Card | undefined
 }
 
 /**
- * AllJobs instant alert from the email's plain text, for a job whose HTML card could not be read.
+ * AllJobs instant alert from the email's plain text, for a job whose HTML card could not be read in full.
  * "<title> חברה: .. מקום העבודה: .. סוג משרה: ..", blank line, description, then the button's URL.
  */
 function alljobsFromText(text: string, id: string): Card | undefined {
@@ -240,7 +240,8 @@ export function parseAlertEmail(email: AlertEmail, site: AlertSite): Posting[] {
   }
   if (site === "alljobs")
     for (const [id, p] of byId) {
-      const card = p.title === "(untitled)" ? alljobsFromText(email.text, id) : undefined;
+      const incomplete = p.title === "(untitled)" || /^סוג משרה:[^\n]*$/.test(p.description);
+      const card = incomplete ? alljobsFromText(email.text, id) : undefined;
       if (card) byId.set(id, { ...p, ...card, description: truncate(card.description) });
     }
   return [...byId.values()].filter((p) => p.title !== "(untitled)");

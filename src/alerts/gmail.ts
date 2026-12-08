@@ -112,7 +112,11 @@ export async function searchAlerts(req: AlertSearch, fetchEmails = fetchAlertEma
       // The same job shows up in several alerts. Keep the newest, unless only an older one has a description.
       const newer = byId.get(p.id);
       if (!newer) byId.set(p.id, p);
-      else if (!hasDescription(newer) && hasDescription(p)) byId.set(p.id, { ...p, postedAt: newer.postedAt });
+      else if (!hasDescription(newer) && hasDescription(p)) {
+        // AllJobs digests often name the employer where the alert only gives an industry, but cut long names ("...").
+        const company = newer.company === "Unknown" || newer.company.endsWith("...") ? p.company : newer.company;
+        byId.set(p.id, { ...p, company, postedAt: newer.postedAt });
+      }
     }
   }
   for (const site of req.sites)
