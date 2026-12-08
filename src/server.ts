@@ -86,8 +86,8 @@ export function createServer(): McpServer {
         sites: z.array(z.enum(ALERT_SITES)).optional().describe("Default: all three"),
         days: z.number().int().min(1).max(60).default(7).describe("How far back to read alerts"),
         query: z.string().optional().describe("Optional whole-word filter, e.g. 'react'"),
-        maxEmails: z.number().int().min(1).max(100).default(40),
-        limit: z.number().int().min(1).max(200).default(60).describe("Max postings returned"),
+        maxEmails: z.number().int().min(1).max(100).default(40).describe("Max emails read, shared fairly between the sites"),
+        limit: z.number().int().min(1).max(200).default(60).describe("Max postings returned, shared fairly between the sites"),
       },
       outputSchema: {
         postings: z.array(PostingSchema),
@@ -116,12 +116,13 @@ export function createServer(): McpServer {
         site: z.enum(ALERT_SITES),
         days: z.number().int().min(1).max(60).default(14),
         max: z.number().int().min(1).max(3).default(1),
+        skip: z.number().int().min(0).max(97).default(0).describe("Skip this many of the newest emails, to look at an older one"),
       },
     },
-    async ({ site, days, max }) => {
+    async ({ site, days, max, skip }) => {
       const reason = gmailUnavailable();
       if (reason) return { isError: true, content: [{ type: "text" as const, text: reason }] };
-      const emails = await inspectAlerts(site, days, max);
+      const emails = await inspectAlerts(site, days, max, skip);
       return { content: [{ type: "text" as const, text: JSON.stringify({ emails }, null, 2) }] };
     },
   );

@@ -47,7 +47,7 @@ Every tool has a Zod input **and** output schema, so clients get validated, type
 
 ```bash
 npm install
-npm test          # 25 tests, including a real MCP client over an in-memory transport
+npm test          # includes a real MCP client over an in-memory transport
 npm run build
 npm run inspect   # opens the MCP Inspector in your browser to call tools by hand
 ```
@@ -125,8 +125,9 @@ claude mcp add ai-head-hunter \
 ```
 
 The server opens "All Mail" **read-only**, searches with Gmail's own syntax
-(`from:(linkedin.com OR alljobs.co.il OR gotfriends.co.il) newer_than:7d`), and parses links to job pages,
+(`from:(jobalerts-noreply@linkedin.com OR alljob.co.il OR alljobs.co.il OR gotfriends.co.il) newer_than:7d`), and parses links to job pages,
 including links hidden inside click-tracking redirects. The same job across several daily alerts is kept once.
+The email and posting limits are shared fairly between the sites, so one long alert cannot crowd out the others.
 You can revoke the app password at any time from the same Google page.
 
 ## Job sources (APIs)
