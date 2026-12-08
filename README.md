@@ -35,6 +35,8 @@ Run it on demand from Claude Desktop, Claude Code, or a web UI: it finds job pos
 |------|--------------|
 | `fetch_postings` | Searches **all employers** across every configured job source in parallel, with `query`, `location` and `postedWithinDays` filters. Duplicates across boards are removed. Keywords match whole words only. `companies` is optional and adds specific Greenhouse/Lever boards. Failing or unconfigured sources show up in `errors` / `skipped` instead of failing the call. |
 | `get_postings` | Returns the full text of postings by id. Search results carry 400-character summaries to keep the agent's context small; the agent reads the full text only for postings worth a closer look. |
+| `fetch_job_alerts` | Reads the job-alert emails that **LinkedIn, AllJobs and GotFriends** send to your Gmail and turns them into postings. Your saved searches on those sites decide what comes in. Read-only IMAP. |
+| `inspect_alert_emails` | Debug tool: shows the raw text and links of a site's recent alert emails and how many jobs the parser found. |
 | `get_my_cv` | Returns your CV from `data/cv.md` (git-ignored), or the example CV. |
 | `save_results` | Saves scored postings and pitches from a run, sorted by score. |
 | `list_results` | Lists past runs with their top match. |
@@ -45,7 +47,7 @@ Every tool has a Zod input **and** output schema, so clients get validated, type
 
 ```bash
 npm install
-npm test          # 18 tests, including a real MCP client over an in-memory transport
+npm test          # 25 tests, including a real MCP client over an in-memory transport
 npm run build
 npm run inspect   # opens the MCP Inspector in your browser to call tools by hand
 ```
@@ -104,7 +106,30 @@ unset key
 
 `--scope user` makes the server available in every folder. The key is stored in plain text in `~/.claude.json`, so don't share or commit that file. Start a new Claude Code session, then type `/mcp` to see the server and its tools.
 
-## Job sources
+## Job-alert emails (LinkedIn, AllJobs, GotFriends)
+
+This is the main source for jobs in Israel. No scraping: the sites email you, and the server reads those emails.
+
+1. Set up job alerts on each site for your target roles, sent to your Gmail.
+2. Turn on 2-Step Verification for your Google account, then create an app password at
+   https://myaccount.google.com/apppasswords (name it "ai-head-hunter").
+3. Add both values to the server's environment:
+
+```bash
+claude mcp remove ai-head-hunter
+claude mcp add ai-head-hunter \
+  -e GMAIL_USER=you@gmail.com \
+  -e GMAIL_APP_PASSWORD="abcd efgh ijkl mnop" \
+  -e RAPIDAPI_KEY=your-key \
+  -- node /ABSOLUTE/PATH/TO/ai-head-hunter/dist/index.js
+```
+
+The server opens "All Mail" **read-only**, searches with Gmail's own syntax
+(`from:(linkedin.com OR alljobs.co.il OR gotfriends.co.il) newer_than:7d`), and parses links to job pages,
+including links hidden inside click-tracking redirects. The same job across several daily alerts is kept once.
+You can revoke the app password at any time from the same Google page.
+
+## Job sources (APIs)
 
 | Source | Covers | Key |
 |--------|--------|-----|
@@ -127,6 +152,7 @@ src/
   server.ts         MCP server and tool definitions
   types.ts          Zod schemas (Posting, Result)
   storage.ts        CV and results on disk (DATA_DIR overrides data/)
+  alerts/           gmail.ts (IMAP, read-only) and parsers.ts (LinkedIn, AllJobs, GotFriends)
   sources/          jsearch, remote-boards (remotive, remoteok, himalayas),
                     greenhouse, lever, sample; index.ts fans out + de-dupes
 data/

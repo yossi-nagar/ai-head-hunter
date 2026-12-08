@@ -1,12 +1,17 @@
 import { z } from "zod";
 
+/** Sources fetched over HTTP by fetch_postings. */
 export const SOURCE_NAMES = ["jsearch", "remotive", "remoteok", "himalayas", "greenhouse", "lever", "sample"] as const;
 export type SourceName = (typeof SOURCE_NAMES)[number];
+
+/** Job sites read from job-alert emails in Gmail by fetch_job_alerts. */
+export const ALERT_SITES = ["linkedin", "alljobs", "gotfriends"] as const;
+export type AlertSite = (typeof ALERT_SITES)[number];
 
 /** One job posting, normalized across all sources. */
 export const PostingSchema = z.object({
   id: z.string().describe("Stable id, prefixed with the source, e.g. remotive:12345"),
-  source: z.enum(SOURCE_NAMES),
+  source: z.enum([...SOURCE_NAMES, ...ALERT_SITES]),
   company: z.string(),
   title: z.string(),
   location: z.string(),

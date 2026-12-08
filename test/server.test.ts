@@ -28,9 +28,9 @@ beforeEach(() => {
 });
 
 describe("MCP server", () => {
-  it("lists the five tools", async () => {
+  it("lists the seven tools", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["fetch_postings", "get_my_cv", "get_postings", "list_results", "save_results"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["fetch_job_alerts", "fetch_postings", "get_my_cv", "get_postings", "inspect_alert_emails", "list_results", "save_results"]);
   });
 
   it("returns short descriptions by default and full text via get_postings", async () => {
