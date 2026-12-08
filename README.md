@@ -47,7 +47,7 @@ Every tool has a Zod input **and** output schema, so clients get validated, type
 
 ```bash
 npm install
-npm test          # 25 tests, including a real MCP client over an in-memory transport
+npm test          # includes a real MCP client over an in-memory transport
 npm run build
 npm run inspect   # opens the MCP Inspector in your browser to call tools by hand
 ```

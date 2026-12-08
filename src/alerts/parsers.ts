@@ -101,6 +101,16 @@ const NOISE = /^(view job|apply|easy apply|הגש(ת)? מועמדות|שלחו �
 const NO_DESCRIPTION = "(the email has no description)";
 export const hasDescription = (p: Posting) => !p.description.endsWith(NO_DESCRIPTION);
 
+/** AllJobs puts the industry in the company field when the employer is hidden: "כללי", "הייטק / חומרה / תוכנה / סייבר". */
+const INDUSTRY = /^(?:כללי|אחר|אינטרנט ודיגיטל|[א-ת ]+(?: \/ [א-ת ]+)+)$/;
+const alljobsCompany = (name = "") => {
+  const company = name.trim();
+  if (!company) return "Unknown";
+  return INDUSTRY.test(company) ? `Unknown (${company})` : company;
+};
+/** False when the employer is hidden or its name is cut off ("..."). */
+export const hasFullCompany = (p: Posting) => !/^Unknown(?: \(|$)|\.\.\.$/.test(p.company);
+
 type Card = Pick<Posting, "title" | "company" | "location" | "description">;
 
 /** Read a job card from its text lines, or undefined if these lines are not a whole card. */
@@ -127,7 +137,7 @@ const CARD_READERS: Record<AlertSite, (lines: string[], linkText: string) => Car
     if (digest)
       return {
         title: digest[1]!,
-        company: digest[2] || "Unknown",
+        company: alljobsCompany(digest[2]),
         location: digest[3] || "Israel",
         description: `From an AllJobs daily digest ${NO_DESCRIPTION}`,
       };
@@ -138,7 +148,7 @@ const CARD_READERS: Record<AlertSite, (lines: string[], linkText: string) => Car
     if (!title) return undefined;
     return {
       title,
-      company: company.trim() || "Unknown",
+      company: alljobsCompany(company),
       location: m[2]!.trim() || "Israel",
       description: (m[3] ?? m[4] ?? "").replace(/\s*לצפייה במשרה\s*$/, ""),
     };
@@ -192,7 +202,7 @@ function alljobsFromText(text: string, id: string): Card | undefined {
   if (!name) return undefined;
   return {
     title: name,
-    company: company || "Unknown",
+    company: alljobsCompany(company),
     location: location || "Israel",
     description: `סוג משרה: ${type}\n${body!.replace(/\s*לצפייה במשרה$/, "")}`.trim(),
   };

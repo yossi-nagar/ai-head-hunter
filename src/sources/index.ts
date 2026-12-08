@@ -14,6 +14,10 @@ export function defaultSources(): SourceName[] {
     .map((s) => s.name);
 }
 
+/** Same company + title, ignoring case and punctuation. Keeps letters of every script (Hebrew!) and the + and # of C++ / C#. */
+export const dedupeKey = (p: Pick<Posting, "company" | "title">) =>
+  [p.company, p.title].map((s) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}+#]+/gu, " ").trim()).join("|");
+
 export interface SearchRequest extends Omit<SearchOptions, "company"> {
   sources?: SourceName[];
   companies?: string[];
@@ -68,7 +72,7 @@ export async function searchAll(req: SearchRequest, fetchImpl?: typeof fetch): P
     }
     stats.push({ source: label, count: r.value.length });
     for (const p of r.value) {
-      const key = `${p.company}|${p.title}`.toLowerCase().replace(/[^a-z0-9|]+/g, " ").trim();
+      const key = dedupeKey(p);
       if (seen.has(key)) continue;
       seen.add(key);
       postings.push(p);

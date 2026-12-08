@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createServer } from "../src/server.js";
-import { defaultSources, searchAll } from "../src/sources/index.js";
+import { dedupeKey, defaultSources, searchAll } from "../src/sources/index.js";
 import { fixMojibake, matchesFilters } from "../src/sources/text.js";
 
 let client: Client;
@@ -130,6 +130,13 @@ describe("searchAll", () => {
     expect(res.postings.find((p) => p.company === "Acme")?.description).toBe("React & TypeScript");
     expect(res.errors).toEqual([{ source: "himalayas", error: "socket hang up" }]);
     expect(res.skipped).toEqual([]); // jsearch is not a default when no key is set
+  });
+
+  it("de-duplicates by company and title without merging Hebrew titles or C++ / C#", () => {
+    const key = (company: string, title: string) => dedupeKey({ company, title });
+    expect(key("Acme, Inc.", "Senior Dev - React")).toBe(key("acme inc", "senior dev (React"));
+    expect(key("אקמה", "מפתח תוכנה")).not.toBe(key("אקמה", "ארכיטקט ענן"));
+    expect(key("Acme", "C++ Developer")).not.toBe(key("Acme", "C# Developer"));
   });
 
   it("reports jsearch as skipped when asked for explicitly without a key", async () => {

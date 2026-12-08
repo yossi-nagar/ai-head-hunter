@@ -3,7 +3,7 @@ import { simpleParser } from "mailparser";
 import { parse } from "node-html-parser";
 import type { AlertSite, Posting } from "../types.js";
 import { matchesFilters } from "../sources/text.js";
-import { hasDescription, isAccountEmail, parseAlertEmail, siteOf, SITES, type AlertEmail } from "./parsers.js";
+import { hasDescription, hasFullCompany, isAccountEmail, parseAlertEmail, siteOf, SITES, type AlertEmail } from "./parsers.js";
 
 /**
  * Gmail over IMAP with an app password (Google Account → Security → 2-Step Verification → App passwords).
@@ -111,12 +111,16 @@ export async function searchAlerts(req: AlertSearch, fetchEmails = fetchAlertEma
     for (const p of jobs) {
       // The same job shows up in several alerts. Keep the newest, unless only an older one has a description.
       const newer = byId.get(p.id);
-      if (!newer) byId.set(p.id, p);
-      else if (!hasDescription(newer) && hasDescription(p)) {
-        // AllJobs digests often name the employer where the alert only gives an industry, but cut long names ("...").
-        const company = newer.company === "Unknown" || newer.company.endsWith("...") ? p.company : newer.company;
-        byId.set(p.id, { ...p, company, postedAt: newer.postedAt });
+      if (!newer) {
+        byId.set(p.id, p);
+        continue;
       }
+      const best = !hasDescription(newer) && hasDescription(p) ? p : newer;
+      // AllJobs digests often name the employer where the alert only gives an industry, but cut long names ("...").
+      // Prefer a full name, then a cut one, then "Unknown (<industry>)".
+      const names = [newer, p];
+      const named = names.find(hasFullCompany) ?? names.find((x) => !x.company.startsWith("Unknown")) ?? newer;
+      byId.set(p.id, { ...best, company: named.company, postedAt: newer.postedAt });
     }
   }
   for (const site of req.sites)

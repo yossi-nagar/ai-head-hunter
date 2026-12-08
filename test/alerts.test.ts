@@ -112,7 +112,7 @@ describe("alert email parsers", () => {
     expect(jobs.map((j) => j.title)).toEqual(["Front-End Developer (WordPress)", "Node Developer"]);
     expect(jobs[0]).toMatchObject({
       id: "alljobs:8000001",
-      company: "אינטרנט ודיגיטל",
+      company: "Unknown (אינטרנט ודיגיטל)",
       location: "תל אביב יפו",
       url: "https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=8000001",
     });
@@ -246,6 +246,23 @@ describe("searchAlerts", () => {
     const cut = { ...digest, html: digest.html.replace("Acme", "חברת הייטק...") };
     const res2 = await searchAlerts({ sites: ["alljobs"], days: 7, maxEmails: 40, limit: 50 }, async () => [cut, alljobs]);
     expect(res2.postings[0]!.company).toBe("חברת הייטק מובילה");
+  });
+
+  it("names a hidden AllJobs employer from another alert, whichever came first", async () => {
+    const href = "https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=8000009";
+    const digest = (company: string) => `<a href="${href}"><div>Dev</div><div>חברה: ${company} | אזור: חיפה</div></a>`;
+    const alert = `<div><div>Dev</div><div>חברה: הייטק / חומרה / תוכנה / סייבר</div><div>מקום העבודה: חיפה</div><div>סוג משרה: משרה מלאה</div><div>React</div><a href="${href}">לצפייה במשרה</a></div>`;
+    const run = async (...htmls: string[]) =>
+      (await searchAlerts({ sites: ["alljobs"], days: 7, maxEmails: 40, limit: 50 }, async () => htmls.map((html) => ({ ...alljobs, html })))).postings;
+
+    expect((await run(alert))[0]!.company).toBe("Unknown (הייטק / חומרה / תוכנה / סייבר)");
+    for (const name of ["Acme", "אקמה מחשבים ..."])
+      for (const order of [[alert, digest(name)], [digest(name), alert]]) {
+        const jobs = await run(...order);
+        expect(jobs).toHaveLength(1);
+        expect(jobs[0]!.company).toBe(name);
+        expect(jobs[0]!.description).toContain("React");
+      }
   });
 
   it("reports a site with no alert emails", async () => {
