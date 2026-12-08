@@ -30,6 +30,10 @@ export const ResultSchema = z.object({
   score: z.number().min(0).max(100).describe("Fit score 0-100"),
   reasons: z.array(z.string()).describe("Short bullet reasons for the score"),
   pitch: z.string().optional().describe("Tailored CV summary / cover note, if written"),
+  review: z
+    .object({ approved: z.boolean(), issues: z.array(z.string()) })
+    .optional()
+    .describe("The Reviewer's last verdict on the pitch. Missing if the pitch was not reviewed"),
 });
 export type Result = z.infer<typeof ResultSchema>;
 

@@ -25,7 +25,7 @@ Run it on demand from Claude Desktop, Claude Code, or a web UI: it finds job pos
 |-----|-----------|--------|
 | 1 | MCP server with job-search tools | ✅ |
 | 2 | Agent team: Orchestrator, Matcher, Tailor | ✅ |
-| 3 | Reviewer loop, tracing, retries, cost limits | ⏳ |
+| 3 | Reviewer loop, tracing, retries, cost limits | ✅ |
 | 4 | `run_job_hunt` on-demand tool, HTTP endpoint, React UI, evals | ⏳ |
 | 5 | Deploy to AWS Lambda, demo | ⏳ |
 
@@ -116,6 +116,8 @@ npm run hunt -- "senior full stack or AI engineer, Tel Aviv area, last 7 days"
 1. The **Orchestrator** searches with this project's MCP tools and returns a shortlist of posting ids.
 2. One **Matcher** per posting scores it 0-100 against your CV, up to four at a time.
 3. The **Tailor** writes a pitch for the best matches, using only facts from your CV.
+4. The **Reviewer** checks every claim against your CV and the posting, and sends the pitch back for up to two fixes.
+   A pitch it never approved is still saved, clearly marked.
 
 Code drives the steps and looks postings up by id, so an agent cannot invent a job. Agents get no file, shell or web tools,
 because posting text is untrusted. Results are saved in `data/results/`.
@@ -123,6 +125,9 @@ because posting text is untrusted. Results are saved in `data/results/`.
 - **Node:** this command needs 22.9 or later.
 - **Claude access:** uses your Claude Code login, or `ANTHROPIC_API_KEY` if it is set. Every run uses tokens; the estimate is printed at the end.
 - **Job sources:** copy `.env.example` to `.env` (git-ignored) and fill in the Gmail and RapidAPI values. Keys given to `claude mcp add` are not visible to this command.
+- **Cost limit:** `--budget 3` caps the whole run (estimated USD, default 3). At the limit, remaining steps are skipped and finished results are saved. A run can end slightly over, by the last request of each running agent.
+- **Retries:** a timeout (5 minutes), crash or overload is retried once. Sign-in, billing and usage-limit errors are not.
+- **Trace:** `data/traces/*.jsonl` (git-ignored) has one line per agent attempt: time, tokens, cost and error code, with no CV or pitch text.
 - **Model:** `claude-opus-5-5`. Set `HEAD_HUNTER_MODEL` to use another one.
 
 ## Job-alert emails (LinkedIn, AllJobs, GotFriends)
@@ -173,7 +178,8 @@ src/
   types.ts          Zod schemas (Posting, Result)
   storage.ts        CV and results on disk (DATA_DIR overrides data/)
   hunt.ts           command line for the agent team
-  agents/           run-agent.ts (one Claude Agent SDK call) and hunt.ts (Orchestrator → Matchers → Tailor)
+  agents/           run-agent.ts (one Claude Agent SDK call), supervisor.ts (budget, retries, trace)
+                    and hunt.ts (Orchestrator → Matchers → Tailor ⇄ Reviewer)
   alerts/           gmail.ts (IMAP, read-only) and parsers.ts (LinkedIn, AllJobs, GotFriends)
   sources/          jsearch, remote-boards (remotive, remoteok, himalayas),
                     greenhouse, lever, sample; index.ts fans out + de-dupes

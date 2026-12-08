@@ -21,7 +21,33 @@ export interface AgentRun<T> {
   output: T;
   /** The SDK's estimate, not a bill. */
   costUsd: number;
+  turns?: number;
+  inputTokens?: number;
+  outputTokens?: number;
 }
+
+/** A failed agent run. `code` is a short machine-readable reason, safe to log. */
+export class AgentError extends Error {
+  constructor(
+    agent: string,
+    readonly code: string,
+    detail = "",
+    /** Undefined when the agent died before reporting its cost. */
+    readonly costUsd?: number,
+  ) {
+    super(`${agent}: ${code}${detail ? ` (${detail.slice(0, 300)})` : ""}`);
+  }
+  /** Worth a second try. Sign-in, billing, usage-limit, budget and turn-limit errors would only fail again. */
+  get retryable() {
+    return RETRYABLE.has(this.code);
+  }
+}
+const RETRYABLE = new Set([
+  "timeout", "process_failed", "no_output", "invalid_output", "overloaded", "server_error", "unknown",
+  "error_during_execution", "error_max_structured_output_retries",
+]);
+
+const TIMEOUT_MS = 5 * 60_000;
 
 export type RunAgent = <T>(spec: AgentSpec<T>) => Promise<AgentRun<T>>;
 
@@ -39,9 +65,13 @@ function agentEnv(): Record<string, string | undefined> {
  */
 export const runAgent: RunAgent = async (spec) => {
   const schema = z.toJSONSchema(spec.output, { target: "draft-7" }) as Record<string, unknown>;
-  for await (const msg of query({
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+  let apiError: string | undefined;
+  const messages = query({
     prompt: spec.prompt,
     options: {
+      abortController: abort,
       model: process.env.HEAD_HUNTER_MODEL || DEFAULT_MODEL,
       systemPrompt: spec.system,
       effort: spec.effort,
@@ -57,12 +87,35 @@ export const runAgent: RunAgent = async (spec) => {
       persistSession: false,
       env: agentEnv(),
     },
-  })) {
-    if (msg.type !== "result") continue;
-    if (msg.subtype !== "success") throw new Error(`${spec.name}: ${msg.subtype} ${msg.errors.join("; ")}`.trim());
-    if (msg.is_error || msg.structured_output === undefined)
-      throw new Error(`${spec.name}: no valid output. ${msg.result.slice(0, 300)}`);
-    return { output: spec.output.parse(msg.structured_output), costUsd: msg.total_cost_usd };
+  });
+  try {
+    for await (const msg of messages) {
+      if (msg.type === "assistant") apiError = msg.error;
+      if (msg.type !== "result") continue;
+      const costUsd = msg.total_cost_usd;
+      if (msg.subtype !== "success") {
+        const code = msg.subtype === "error_during_execution" ? (apiError ?? msg.subtype) : msg.subtype;
+        throw new AgentError(spec.name, code, msg.errors.join("; "), costUsd);
+      }
+      if (msg.is_error || msg.structured_output === undefined)
+        throw new AgentError(spec.name, apiError ?? (msg.stop_reason === "refusal" ? "refusal" : "no_output"), msg.result, costUsd);
+      const parsed = spec.output.safeParse(msg.structured_output);
+      if (!parsed.success) throw new AgentError(spec.name, "invalid_output", parsed.error.message, costUsd);
+      const usage = Object.values(msg.modelUsage);
+      return {
+        output: parsed.data,
+        costUsd,
+        turns: msg.num_turns,
+        inputTokens: usage.reduce((n, u) => n + u.inputTokens + u.cacheReadInputTokens + u.cacheCreationInputTokens, 0),
+        outputTokens: usage.reduce((n, u) => n + u.outputTokens, 0),
+      };
+    }
+  } catch (e) {
+    if (e instanceof AgentError) throw e;
+    if (abort.signal.aborted) throw new AgentError(spec.name, "timeout", `no result after ${TIMEOUT_MS / 60_000} minutes`);
+    throw new AgentError(spec.name, apiError ?? "process_failed", e instanceof Error ? e.message : String(e));
+  } finally {
+    clearTimeout(timer);
   }
-  throw new Error(`${spec.name}: ended without a result`);
+  throw new AgentError(spec.name, abort.signal.aborted ? "timeout" : "process_failed", "ended without a result");
 };
