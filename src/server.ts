@@ -116,12 +116,13 @@ export function createServer(): McpServer {
         site: z.enum(ALERT_SITES),
         days: z.number().int().min(1).max(60).default(14),
         max: z.number().int().min(1).max(3).default(1),
+        skip: z.number().int().min(0).max(97).default(0).describe("Skip this many of the newest emails, to look at an older one"),
       },
     },
-    async ({ site, days, max }) => {
+    async ({ site, days, max, skip }) => {
       const reason = gmailUnavailable();
       if (reason) return { isError: true, content: [{ type: "text" as const, text: reason }] };
-      const emails = await inspectAlerts(site, days, max);
+      const emails = await inspectAlerts(site, days, max, skip);
       return { content: [{ type: "text" as const, text: JSON.stringify({ emails }, null, 2) }] };
     },
   );

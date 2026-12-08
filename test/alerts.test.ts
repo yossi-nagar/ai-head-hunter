@@ -137,6 +137,37 @@ describe("alert email parsers", () => {
     expect(jobs[1]).toMatchObject({ title: "מפתח /ת תוכנה", company: "Acme", location: "חיפה וסביבתה" });
   });
 
+  it("reads the AllJobs description when a logo link comes before it", () => {
+    const href = "https://www.alljobs.co.il/User/MailsRedirect/X.aspx?UserID=1&JobID=8000005_99_AlertPackage";
+    const html = `<table><tr><td><table><tr><td><div>משרה חמה!</div><div>מפתח /ת תוכנה</div><div>חברה: Acme</div><div>מקום העבודה: חיפה</div>
+      <div>סוג משרה: משרה מלאה, עבודה היברידית</div></td><td><a href="${href}"><img src="l.png"></a></td></tr></table></td></tr>
+      <tr><td><div>דרוש ניסיון ב-AI...</div><a href="${href}">לצפייה במשרה</a></td></tr></table>`;
+    const jobs = parseAlertEmail({ ...alljobs, html }, "alljobs");
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ title: "מפתח /ת תוכנה", company: "Acme", location: "חיפה" });
+    expect(jobs[0]!.description).toContain("דרוש ניסיון ב-AI");
+  });
+
+  it("falls back to the plain text when an AllJobs card cannot be read from the HTML", () => {
+    const href = (id: number) => `https://www.alljobs.co.il/User/MailsRedirect/X.aspx?UserID=1&JobID=${id}_99_AlertPackage&JobIDs=8000006,8000007`;
+    const html = [8000006, 8000007].map((id) => `<a href="${href(id)}">לצפייה במשרה</a>`).join("");
+    const text = `שלום, להלן משרות\n\nמשרה חמה! Senior Full Stack Developer חברה: Ready מקום העבודה: תל אביב יפו ופתח\nתקווה סוג משרה: משרה מלאה\n\n[http://www.alljobs.co.il/l.png]\n${href(8000006)}\nWe are looking for\n\na developer... לצפייה במשרה\n[${href(8000006)}]\n\nמשרה חמה! מפתח /ת Full Stack חברה: Acme Software מקום העבודה: אשדוד סוג משרה:\nמשרה מלאה\n\nדרוש/ה מפתח/ת\nדרישות:...\nלצפייה במשרה\n[${href(8000007)}]\n`;
+    const jobs = parseAlertEmail({ ...alljobs, html, text }, "alljobs");
+    expect(jobs).toHaveLength(2);
+    expect(jobs[0]).toMatchObject({
+      title: "Senior Full Stack Developer",
+      company: "Ready",
+      location: "תל אביב יפו ופתח תקווה",
+      description: "סוג משרה: משרה מלאה\nWe are looking for a developer...",
+    });
+    expect(jobs[1]).toMatchObject({
+      title: "מפתח /ת Full Stack",
+      company: "Acme Software",
+      location: "אשדוד",
+      description: "סוג משרה: משרה מלאה\nדרוש/ה מפתח/ת דרישות:...",
+    });
+  });
+
   it("parses GotFriends", () => {
     const [job] = parseAlertEmail(gotfriends, "gotfriends");
     expect(job).toMatchObject({ id: "gotfriends:74821", url: "https://www.gotfriends.co.il/jobslobby/software/74821/" });

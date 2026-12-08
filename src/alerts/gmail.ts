@@ -126,8 +126,8 @@ export async function searchAlerts(req: AlertSearch, fetchEmails = fetchAlertEma
 }
 
 /** Raw view of recent alert emails, for writing or fixing a site parser. */
-export async function inspectAlerts(site: AlertSite, days: number, max: number) {
-  const emails = await fetchAlertEmails([site], days, max);
+export async function inspectAlerts(site: AlertSite, days: number, max: number, skip = 0) {
+  const emails = (await fetchAlertEmails([site], days, skip + max)).slice(skip);
   return emails.map((e) => {
     const links = parse(e.html)
       .querySelectorAll("a")

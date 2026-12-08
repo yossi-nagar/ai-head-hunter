@@ -170,6 +170,34 @@ function readCard(a: HTMLElement, id: string, site: AlertSite): Card | undefined
   return undefined;
 }
 
+/**
+ * AllJobs instant alert from the email's plain text, for a job whose HTML card could not be read.
+ * "<title> חברה: .. מקום העבודה: .. סוג משרה: ..", blank line, description, then the button's URL.
+ */
+function alljobsFromText(text: string, id: string): Card | undefined {
+  const all = text.replace(/\r\n/g, "\n");
+  const button = [...all.matchAll(/[?&]JobID=(\d+)/gi)].filter((m) => m[1] === id).pop();
+  if (!button) return undefined;
+  const before = all.slice(0, button.index);
+  const label = before.lastIndexOf("מקום העבודה:");
+  if (label < 0) return undefined;
+  const block = before.slice(before.lastIndexOf("\n\n", label) + 1);
+  if ([...block.matchAll(/[?&]JobID=(\d+)/gi)].some((m) => m[1] !== id)) return undefined; // another job's card
+  const m = block
+    .replace(/\[?https?:\/\/\S*/g, "")
+    .match(/^([\s\S]*?)חברה:([\s\S]*?)מקום העבודה:([\s\S]*?)סוג משרה:([\s\S]*?)\n\n([\s\S]*)$/);
+  if (!m) return undefined;
+  const [title, company, location, type, body] = m.slice(1).map((s) => clean(s.replace(/\s+/g, " ")));
+  const name = title!.replace(/^משרה חמה!\s*/, "");
+  if (!name) return undefined;
+  return {
+    title: name,
+    company: company || "Unknown",
+    location: location || "Israel",
+    description: `סוג משרה: ${type}\n${body!.replace(/\s*לצפייה במשרה$/, "")}`.trim(),
+  };
+}
+
 /** Turn one alert email into postings. Uses the site's known card layout, else guesses from the text around the link. */
 export function parseAlertEmail(email: AlertEmail, site: AlertSite): Posting[] {
   const root = parse(email.html || `<pre>${email.text}</pre>`);
@@ -183,7 +211,8 @@ export function parseAlertEmail(email: AlertEmail, site: AlertSite): Posting[] {
 
     const card = readCard(a, id, site);
     if (card) {
-      fromCard.add(id);
+      // A logo link can sit in a smaller block that lacks the description, so let a later text link replace it.
+      if (clean(a.text)) fromCard.add(id);
       byId.set(id, { ...blank(site, id, href, email), ...card, description: truncate(card.description) });
       continue;
     }
@@ -209,6 +238,11 @@ export function parseAlertEmail(email: AlertEmail, site: AlertSite): Posting[] {
       description: truncate(lines.slice(2).join("\n") || `From job alert: ${clean(email.subject)} ${NO_DESCRIPTION}`),
     });
   }
+  if (site === "alljobs")
+    for (const [id, p] of byId) {
+      const card = p.title === "(untitled)" ? alljobsFromText(email.text, id) : undefined;
+      if (card) byId.set(id, { ...p, ...card, description: truncate(card.description) });
+    }
   return [...byId.values()].filter((p) => p.title !== "(untitled)");
 }
 
