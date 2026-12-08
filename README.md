@@ -33,7 +33,8 @@ Run it on demand from Claude Desktop, Claude Code, or a web UI: it finds job pos
 
 | Tool | What it does |
 |------|--------------|
-| `fetch_postings` | Searches **all employers** across every configured job source in parallel, with `query`, `location` and `postedWithinDays` filters. Duplicates across boards are removed. `companies` is optional and adds specific Greenhouse/Lever boards. Failing or unconfigured sources show up in `errors` / `skipped` instead of failing the call. |
+| `fetch_postings` | Searches **all employers** across every configured job source in parallel, with `query`, `location` and `postedWithinDays` filters. Duplicates across boards are removed. Keywords match whole words only. `companies` is optional and adds specific Greenhouse/Lever boards. Failing or unconfigured sources show up in `errors` / `skipped` instead of failing the call. |
+| `get_postings` | Returns the full text of postings by id. Search results carry 400-character summaries to keep the agent's context small; the agent reads the full text only for postings worth a closer look. |
 | `get_my_cv` | Returns your CV from `data/cv.md` (git-ignored), or the example CV. |
 | `save_results` | Saves scored postings and pitches from a run, sorted by score. |
 | `list_results` | Lists past runs with their top match. |
@@ -44,7 +45,7 @@ Every tool has a Zod input **and** output schema, so clients get validated, type
 
 ```bash
 npm install
-npm test          # 13 tests, including a real MCP client over an in-memory transport
+npm test          # 18 tests, including a real MCP client over an in-memory transport
 npm run build
 npm run inspect   # opens the MCP Inspector in your browser to call tools by hand
 ```
@@ -110,7 +111,7 @@ unset key
 | `jsearch` | All employers, any country: LinkedIn, Indeed, Glassdoor and company sites via Google for Jobs. **The main source for on-site / hybrid jobs in Israel.** | `RAPIDAPI_KEY` (free tier on RapidAPI → subscribe to "JSearch") |
 | `remotive` | Remote jobs, all employers | none |
 | `remoteok` | Remote jobs, all employers (credit Remote OK and link to its posting URL) | none |
-| `himalayas` | Remote jobs, all employers | none |
+| `himalayas` | Remote jobs, all employers; searched by keyword and country on the server | none |
 | `greenhouse` / `lever` | One company's board per slug, only when you pass `companies` | none |
 | `sample` | 8 fictional postings for offline demos and evals | none |
 

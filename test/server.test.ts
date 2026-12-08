@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createServer } from "../src/server.js";
 import { defaultSources, searchAll } from "../src/sources/index.js";
-import { matchesFilters } from "../src/sources/text.js";
+import { fixMojibake, matchesFilters } from "../src/sources/text.js";
 
 let client: Client;
 
@@ -28,9 +28,19 @@ beforeEach(() => {
 });
 
 describe("MCP server", () => {
-  it("lists the four tools", async () => {
+  it("lists the five tools", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["fetch_postings", "get_my_cv", "list_results", "save_results"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["fetch_postings", "get_my_cv", "get_postings", "list_results", "save_results"]);
+  });
+
+  it("returns short descriptions by default and full text via get_postings", async () => {
+    const res = await client.callTool({ name: "fetch_postings", arguments: { sources: ["sample"], query: "mcp" } });
+    const { postings } = res.structuredContent as { postings: { id: string; description: string }[] };
+    expect(postings.length).toBeGreaterThan(0);
+    expect(postings.every((p) => p.description.length <= 420)).toBe(true);
+
+    const full = await client.callTool({ name: "get_postings", arguments: { ids: [postings[0]!.id, "nope:1"] } });
+    expect(full.structuredContent).toMatchObject({ postings: [{ id: postings[0]!.id }], missing: ["nope:1"] });
   });
 
   it("fetch_postings needs no companies (sample source, filtered)", async () => {
@@ -166,8 +176,49 @@ describe("matchesFilters", () => {
   it("drops old postings", () => {
     expect(matchesFilters(p, { postedWithinDays: 7 })).toBe(false);
   });
+  it("matches whole words only", () => {
+    const sales = { title: "Account Executive", description: "reactive and proactive support", location: "US" };
+    expect(matchesFilters(sales, { query: "react" })).toBe(false);
+    expect(matchesFilters({ ...sales, description: "React, Node.js" }, { query: "react node.js" })).toBe(true);
+  });
   it("keeps worldwide postings for any location", () => {
     expect(matchesFilters({ ...p, location: "Worldwide" }, { location: "Israel" })).toBe(true);
     expect(matchesFilters(p, { location: "Israel" })).toBe(false);
+  });
+});
+
+describe("live-data fixes", () => {
+  it("repairs mojibake from Remote OK", () => {
+    expect(fixMojibake("the countryâ\u0080\u0099s top")).toBe("the country\u2019s top");
+    expect(fixMojibake("plain text")).toBe("plain text");
+  });
+
+  it("uses the Himalayas search API with keyword and country", async () => {
+    const urls: string[] = [];
+    const f = (async (input: string | URL) => {
+      urls.push(String(input));
+      const page = new URL(String(input)).searchParams.get("page");
+      const jobs =
+        page === "1"
+          ? [{ guid: "g1", title: "Senior React Engineer", companyName: "Acme", description: "React", locationRestrictions: ["Israel", "Cyprus"], applicationLink: "https://h/1", pubDate: Math.floor(Date.now() / 1000) }]
+          : [];
+      return new Response(JSON.stringify({ jobs }));
+    }) as unknown as typeof fetch;
+    const res = await searchAll({ sources: ["himalayas"], query: "react", location: "Israel", limit: 5 }, f);
+    expect(urls[0]).toContain("/jobs/api/search?");
+    expect(urls[0]).toContain("q=react");
+    expect(urls[0]).toContain("country=Israel");
+    expect(res.postings.map((p) => p.id)).toEqual(["himalayas:g1"]);
+  });
+
+  it("explains a JSearch 403", async () => {
+    process.env.RAPIDAPI_KEY = "x";
+    const res = await searchAll({ sources: ["jsearch"], limit: 5 }, fakeFetch({}));
+    expect(res.errors[0]?.error).toMatch(/404/); // fake returns 404 for unknown hosts
+    const res403 = await searchAll(
+      { sources: ["jsearch"], limit: 5 },
+      (async () => new Response("", { status: 403 })) as unknown as typeof fetch,
+    );
+    expect(res403.errors[0]?.error).toMatch(/subscribe/);
   });
 });

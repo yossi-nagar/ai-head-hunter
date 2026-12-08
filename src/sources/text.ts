@@ -23,6 +23,26 @@ export function truncate(text: string, max = MAX_DESCRIPTION_CHARS): string {
   return text.length <= max ? text : text.slice(0, max) + " …[truncated]";
 }
 
+export function queryWords(query: string): string[] {
+  return query.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** Case-insensitive whole-word match; keeps symbols like "node.js" or "c#" literal. */
+export function wordRegex(word: string): RegExp {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "iu");
+}
+
+/**
+ * Repair UTF-8 text that was decoded as Latin-1 somewhere upstream ("Ã©", "Â ", "â€™").
+ * Only applied when the round-trip produces clean text.
+ */
+export function fixMojibake(s: string): string {
+  if (!/[ÂÃâ][\u0080-¿]/.test(s)) return s;
+  const repaired = Buffer.from(s, "latin1").toString("utf8");
+  return repaired.includes("�") ? s.replace(/Â(?=\s)/g, "") : repaired;
+}
+
 /** Locations on remote boards that mean "anyone can apply". */
 const GLOBAL_LOCATIONS = /worldwide|anywhere|global|^remote$|^$/i;
 
@@ -36,9 +56,9 @@ export function matchesFilters(
   opts: { query?: string; location?: string; postedWithinDays?: number },
 ): boolean {
   if (opts.query) {
-    const words = opts.query.toLowerCase().split(/\s+/).filter(Boolean);
-    const hay = `${p.title} ${p.description}`.toLowerCase();
-    if (!words.every((w) => hay.includes(w))) return false;
+    const hay = `${p.title} ${p.description}`;
+    // Whole words only: "react" must not match "proactive" or "reactive".
+    if (!queryWords(opts.query).every((w) => wordRegex(w).test(hay))) return false;
   }
   if (opts.location) {
     const loc = p.location.trim();

@@ -1,6 +1,6 @@
 {
   "name": "ai-head-hunter",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Multi-agent job hunter: an MCP server plus a team of Claude agents that find, score and tailor applications for job postings.",
   "main": "dist/index.js",
   "scripts": {

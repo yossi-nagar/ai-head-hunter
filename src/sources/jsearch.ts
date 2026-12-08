@@ -42,6 +42,11 @@ export const jsearch: Source = {
     });
     const body = await getJson<{ data?: JSearchJob[] }>(`https://jsearch.p.rapidapi.com/search?${params}`, fetchImpl, {
       headers: { "X-RapidAPI-Key": process.env.RAPIDAPI_KEY!, "X-RapidAPI-Host": "jsearch.p.rapidapi.com" },
+    }).catch((e: Error) => {
+      if (/HTTP 403/.test(e.message))
+        throw new Error("HTTP 403 from JSearch: the key is not subscribed to the JSearch API. On rapidapi.com open JSearch → Pricing → subscribe to the Basic (free) plan.");
+      if (/HTTP 429/.test(e.message)) throw new Error("HTTP 429 from JSearch: monthly free quota used up.");
+      throw e;
     });
     return (body.data ?? [])
       .map(

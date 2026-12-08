@@ -1,5 +1,5 @@
 import type { Posting, Source } from "../types.js";
-import { getJson, htmlToText, matchesFilters, truncate } from "./text.js";
+import { fixMojibake, getJson, htmlToText, matchesFilters, truncate } from "./text.js";
 
 // ---------------------------------------------------------------- Remotive
 interface RemotiveJob {
@@ -66,12 +66,12 @@ export const remoteok: Source = {
         (j): Posting => ({
           id: `remoteok:${j.id}`,
           source: "remoteok",
-          company: j.company ?? "Unknown",
-          title: j.position!,
+          company: fixMojibake(j.company ?? "Unknown"),
+          title: fixMojibake(j.position!),
           location: j.location || "Worldwide",
           url: j.url ?? `https://remoteok.com/remote-jobs/${j.id}`,
           postedAt: j.epoch ? new Date(j.epoch * 1000).toISOString() : undefined,
-          description: truncate(`${(j.tags ?? []).join(", ")}\n${htmlToText(j.description ?? "")}`),
+          description: truncate(fixMojibake(`${(j.tags ?? []).join(", ")}\n${htmlToText(j.description ?? "")}`)),
         }),
       )
       .filter((p) => matchesFilters(p, opts))
@@ -95,10 +95,22 @@ interface HimalayasJob {
 export const himalayas: Source = {
   name: "himalayas",
   kind: "search",
-  coverage: "Remote jobs from all employers (Himalayas.app). Free, no key.",
+  coverage: "Remote jobs from all employers (Himalayas.app), searched server-side by keyword and country. Free, no key.",
   async fetch(opts, fetchImpl = fetch) {
-    const body = await getJson<{ jobs?: HimalayasJob[] }>("https://himalayas.app/jobs/api?limit=100", fetchImpl);
-    return (body.jobs ?? [])
+    // Search endpoint: free-text `q` and `country` (names or ISO codes), paged with `page`.
+    // `country` also keeps worldwide-friendly jobs unless exclude_worldwide is set.
+    const base = new URLSearchParams({ sort: "recent" });
+    if (opts.query) base.set("q", opts.query);
+    if (opts.location) base.set("country", opts.location);
+
+    const jobs: HimalayasJob[] = [];
+    for (let page = 1; page <= 3 && jobs.length < opts.limit * 2; page++) {
+      base.set("page", String(page));
+      const body = await getJson<{ jobs?: HimalayasJob[] }>(`https://himalayas.app/jobs/api/search?${base}`, fetchImpl);
+      if (!body.jobs?.length) break;
+      jobs.push(...body.jobs);
+    }
+    return jobs
       .map(
         (j): Posting => ({
           id: `himalayas:${j.guid}`,
@@ -111,7 +123,9 @@ export const himalayas: Source = {
           description: truncate(htmlToText(j.description ?? j.excerpt ?? "")),
         }),
       )
-      .filter((p) => matchesFilters(p, opts))
+      // Location was filtered by the API (it understands "Israel" inside long country lists);
+      // keyword is re-checked locally because the API's free-text match is fuzzier than ours.
+      .filter((p) => matchesFilters(p, { query: opts.query, postedWithinDays: opts.postedWithinDays }))
       .slice(0, opts.limit);
   },
 };
