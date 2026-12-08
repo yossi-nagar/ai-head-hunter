@@ -4,8 +4,9 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createServer } from "../src/server.js";
+import { createServer, TOOL_NAMES } from "../src/server.js";
 import { dedupeKey, defaultSources, searchAll } from "../src/sources/index.js";
+import { himalayasCountry } from "../src/sources/remote-boards.js";
 import { fixMojibake, matchesFilters } from "../src/sources/text.js";
 
 let client: Client;
@@ -28,6 +29,11 @@ beforeEach(() => {
 });
 
 describe("MCP server", () => {
+  it("TOOL_NAMES matches the registered tools", async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual([...TOOL_NAMES].sort());
+  });
+
   it("lists the seven tools", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(["fetch_job_alerts", "fetch_postings", "get_my_cv", "get_postings", "inspect_alert_emails", "list_results", "save_results"]);
@@ -216,6 +222,12 @@ describe("live-data fixes", () => {
     expect(urls[0]).toContain("q=react");
     expect(urls[0]).toContain("country=Israel");
     expect(res.postings.map((p) => p.id)).toEqual(["himalayas:g1"]);
+  });
+
+  it("gives Himalayas a country, not a city", () => {
+    for (const place of ["Tel Aviv", "Tel Aviv-Yafo, Israel", "Herzliya", "תל אביב", "Israel"]) expect(himalayasCountry(place)).toBe("Israel");
+    expect(himalayasCountry("Berlin, Germany")).toBe("Germany");
+    for (const any of [undefined, "", "Remote", "worldwide"]) expect(himalayasCountry(any)).toBeUndefined();
   });
 
   it("explains a JSearch 403", async () => {

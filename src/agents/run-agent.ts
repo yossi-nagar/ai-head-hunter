@@ -15,6 +15,8 @@ export interface AgentSpec<T> {
   mcpServers?: Record<string, McpServerConfig>;
   /** Full names, e.g. mcp__jobs__fetch_postings. Every other tool is denied. */
   allowedTools?: string[];
+  /** MCP tools the agent should not even see, so it wastes no turn on a denied call. */
+  hiddenTools?: string[];
 }
 
 export interface AgentRun<T> {
@@ -52,10 +54,17 @@ const TIMEOUT_MS = 5 * 60_000;
 export type RunAgent = <T>(spec: AgentSpec<T>) => Promise<AgentRun<T>>;
 
 /** Environment for the agent process. It never needs the job-source secrets: the MCP server runs in our process. */
-function agentEnv(): Record<string, string | undefined> {
+function agentEnv(multiTurn: boolean): Record<string, string | undefined> {
   const { GMAIL_USER, GMAIL_APP_PASSWORD, RAPIDAPI_KEY, ...env } = process.env;
   // Load MCP tools up front, and leave room for a long list of Hebrew job alerts.
-  return { ...env, ENABLE_TOOL_SEARCH: "false", MAX_MCP_OUTPUT_TOKENS: "100000" };
+  return {
+    ...env,
+    ENABLE_TOOL_SEARCH: "false",
+    MAX_MCP_OUTPUT_TOKENS: "100000",
+    // On a Claude subscription the default is a 1-hour cache, which doubles the price of new input. An agent
+    // without tools makes one request and never reads the cache; the others finish within 5 minutes.
+    ...(multiTurn ? { FORCE_PROMPT_CACHING_5M: "1" } : { DISABLE_PROMPT_CACHING: "1" }),
+  };
 }
 
 /**
@@ -81,11 +90,12 @@ export const runAgent: RunAgent = async (spec) => {
       tools: [],
       mcpServers: spec.mcpServers ?? {},
       allowedTools: spec.allowedTools ?? [],
+      disallowedTools: spec.hiddenTools ?? [],
       permissionMode: "dontAsk",
       strictMcpConfig: true,
       settingSources: [],
       persistSession: false,
-      env: agentEnv(),
+      env: agentEnv(!!spec.mcpServers),
     },
   });
   try {

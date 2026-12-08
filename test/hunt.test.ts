@@ -64,6 +64,8 @@ describe("runHunt", () => {
     const { specs, runAgent } = fakeAgents([90, 90, 90]);
     await runHunt({ ...req, sample: false }, { runAgent });
     expect(specs[0]!.allowedTools).toEqual(["mcp__jobs__fetch_postings", "mcp__jobs__fetch_job_alerts"]);
+    expect(specs[0]!.hiddenTools).toContain("mcp__jobs__get_postings");
+    expect(specs[0]!.hiddenTools).not.toContain("mcp__jobs__fetch_postings");
     expect(specs.slice(1).every((s) => !s.allowedTools && !s.mcpServers)).toBe(true);
   });
 
