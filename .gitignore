@@ -1,8 +1,16 @@
 node_modules/
 dist/
-.env
 *.log
 
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.claude/settings.local.json
+
 # Personal data stays local
-data/cv.md
+data/cv.*
+!data/cv.example.md
 data/results/
