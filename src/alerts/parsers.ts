@@ -13,8 +13,8 @@ export interface AlertEmail {
 }
 
 interface SiteConfig {
-  /** Sender domain, used in the Gmail search and to pick the parser. */
-  domain: string;
+  /** Sender addresses or domains, used in the Gmail search and to pick the parser. */
+  senders: string[];
   /** Regexes that find a job id in a (possibly tracking-wrapped) link. First capture group = id. */
   jobLink: RegExp[];
   /** Canonical job URL from the id. */
@@ -23,28 +23,35 @@ interface SiteConfig {
 
 export const SITES: Record<AlertSite, SiteConfig> = {
   linkedin: {
-    domain: "linkedin.com",
+    // Only saved-search alerts: linkedin.com also sends invitations, messages and other non-job email.
+    senders: ["jobalerts-noreply@linkedin.com"],
     jobLink: [/linkedin\.com\/(?:comm\/)?jobs\/view\/(\d{6,})/i, /[?&]currentJobId=(\d{6,})/i],
     url: (id) => `https://www.linkedin.com/jobs/view/${id}/`,
   },
   alljobs: {
-    domain: "alljobs.co.il",
-    jobLink: [/alljobs\.co\.il\/.*?[?&](?:JobID|jobid|PositionID)=(\d{5,})/i, /alljobs\.co\.il\/(?:m\/)?p\/jobs\/(\d{5,})/i],
+    // Alerts come from Alljobs@alljob.co.il (no "s" in the domain), while the site is alljobs.co.il.
+    senders: ["alljob.co.il", "alljobs.co.il"],
+    jobLink: [/alljobs?\.co\.il\/.*?[?&](?:JobID|jobid|PositionID)=(\d{5,})/i, /alljobs?\.co\.il\/(?:m\/)?p\/jobs\/(\d{5,})/i],
     url: (id) => `https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=${id}`,
   },
   gotfriends: {
-    domain: "gotfriends.co.il",
-    jobLink: [/gotfriends\.co\.il\/jobslobby\/[^/?#]+\/(\d{3,})/i, /gotfriends\.co\.il\/.*?[?&]job(?:_?id)?=(\d{3,})/i],
+    senders: ["gotfriends.co.il"],
+    // /jobslobby/<area>/<category>/<id>/ (the category is sometimes missing)
+    jobLink: [/gotfriends\.co\.il\/jobslobby\/(?:[^/?#]+\/){1,2}(\d{3,})/i, /gotfriends\.co\.il\/.*?[?&]job(?:_?id)?=(\d{3,})/i],
     url: (id, href) => {
-      const m = href.match(/https?:\/\/(?:www\.)?gotfriends\.co\.il\/jobslobby\/[^/?#]+\/\d+\/?/i);
+      const m = href.match(/https?:\/\/(?:www\.)?gotfriends\.co\.il\/jobslobby\/(?:[^/?#]+\/){1,2}\d+\/?/i);
       return m ? m[0] : `https://www.gotfriends.co.il/jobslobby/?id=${id}`;
     },
   },
 };
 
+/** Password resets and login codes from the same senders. Never read into results or the inspect tool. */
+export const isAccountEmail = (subject: string) =>
+  /סיסמ|קוד (?:אימות|כניסה|חד)|password|passcode|(?:verification|security|login|one-time) code/i.test(subject);
+
 export function siteOf(from: string): AlertSite | undefined {
   const lower = from.toLowerCase();
-  return (Object.keys(SITES) as AlertSite[]).find((s) => lower.includes(SITES[s].domain));
+  return (Object.keys(SITES) as AlertSite[]).find((s) => SITES[s].senders.some((d) => lower.includes(d)));
 }
 
 /**
@@ -88,17 +95,98 @@ function contextLines(a: HTMLElement, title: string): string[] {
 }
 
 /** Lines in alert emails that are UI, not job data. */
-const NOISE = /^(view job|apply|easy apply|הגש(ת)? מועמדות|לצפייה במשרה|למשרה|צפה במשרה|actively recruiting|promoted|\d+ (applicants|connections?).*|new|חדש)$/i;
+const NOISE = /^(view job|apply|easy apply|הגש(ת)? מועמדות|שלחו קו["״]ח|לצפייה במשרה|למשרה|צפה במשרה|actively recruiting|promoted|\d+ (applicants|connections?).*|new|חדש)$/i;
 
-/** Turn one alert email into postings. Works on any site in SITES; needs no per-email layout knowledge. */
+/** Ends the placeholder description of a posting whose email only has a title, company and location. */
+const NO_DESCRIPTION = "(the email has no description)";
+export const hasDescription = (p: Posting) => !p.description.endsWith(NO_DESCRIPTION);
+
+type Card = Pick<Posting, "title" | "company" | "location" | "description">;
+
+/** Read a job card from its text lines, or undefined if these lines are not a whole card. */
+const CARD_READERS: Record<AlertSite, (lines: string[], linkText: string) => Card | undefined> = {
+  // "<title>" / "<company> · <location>" / badges. The email has no job description.
+  linkedin: (lines) => {
+    const i = lines.findIndex((l) => l.includes(" · "));
+    if (i < 1) return undefined;
+    const line = lines[i]!;
+    const dot = line.lastIndexOf(" · ");
+    return {
+      title: lines[i - 1]!,
+      company: line.slice(0, dot).trim(),
+      location: line.slice(dot + 3).trim(),
+      description: `From a LinkedIn job alert ${NO_DESCRIPTION}`,
+    };
+  },
+
+  // Two layouts. Daily digest: "<title>" / "חברה: <company> | אזור: <region>", all inside one link, no description.
+  // Instant alert: "<title> חברה: <company> מקום העבודה: <city> סוג משרה: <type> <description>". Only the button is a link.
+  alljobs: (lines) => {
+    const text = lines.join("\n");
+    const digest = text.match(/(?:^|\n)([^\n]+)\nחברה:\s*([^\n]*?)\s*\|\s*אזור:\s*([^\n]*)/);
+    if (digest)
+      return {
+        title: digest[1]!,
+        company: digest[2] || "Unknown",
+        location: digest[3] || "Israel",
+        description: `From an AllJobs daily digest ${NO_DESCRIPTION}`,
+      };
+    const m = text.match(/^([\s\S]*?)מקום העבודה:\s*([\s\S]*?)\s*(?:(סוג משרה:[\s\S]*)|\n([\s\S]*)|$)$/);
+    if (!m) return undefined;
+    const [head = "", company = ""] = m[1]!.split("חברה:");
+    const title = head.trim().split("\n").pop()!.trim();
+    if (!title) return undefined;
+    return {
+      title,
+      company: company.trim() || "Unknown",
+      location: m[2]!.trim() || "Israel",
+      description: (m[3] ?? m[4] ?? "").replace(/\s*לצפייה במשרה\s*$/, ""),
+    };
+  },
+
+  // Labelled description, requirements and region. The agency hides the employer's name; the title
+  // only describes it ("... בחברת סטארט-אפ").
+  gotfriends: (lines, linkText) => {
+    const region = lines.findIndex((l) => l.startsWith("איזור:"));
+    if (region < 0 || !linkText || NOISE.test(linkText)) return undefined;
+    return {
+      title: linkText,
+      company: linkText.match(/ ב((?:חברת|סטארט).*)$/)?.[1] ?? "Unknown",
+      location: lines[region]!.slice("איזור:".length).trim() || "Israel",
+      description: lines.slice(0, region).filter((l) => l !== linkText).join("\n"),
+    };
+  },
+};
+
+/** Climb from a job link to the smallest block its site's reader understands, without leaving that job's card. */
+function readCard(a: HTMLElement, id: string, site: AlertSite): Card | undefined {
+  for (let node: HTMLElement | null = a; node; node = node.parentNode as HTMLElement | null) {
+    const ids = node.querySelectorAll("a").map((l) => findJobId(l.getAttribute("href") ?? "", site));
+    if (ids.some((other) => other && other !== id)) return undefined;
+    const lines = (node.structuredText ?? "").split("\n").map(clean).filter(Boolean);
+    const card = CARD_READERS[site](lines, clean(a.text));
+    if (card) return card;
+  }
+  return undefined;
+}
+
+/** Turn one alert email into postings. Uses the site's known card layout, else guesses from the text around the link. */
 export function parseAlertEmail(email: AlertEmail, site: AlertSite): Posting[] {
   const root = parse(email.html || `<pre>${email.text}</pre>`);
   const byId = new Map<string, Posting>();
+  const fromCard = new Set<string>();
 
   for (const a of root.querySelectorAll("a")) {
     const href = a.getAttribute("href") ?? "";
     const id = findJobId(href, site);
-    if (!id) continue;
+    if (!id || fromCard.has(id)) continue;
+
+    const card = readCard(a, id, site);
+    if (card) {
+      fromCard.add(id);
+      byId.set(id, { ...blank(site, id, href, email), ...card, description: truncate(card.description) });
+      continue;
+    }
 
     const title = clean(a.text);
     const existing = byId.get(id);
@@ -118,7 +206,7 @@ export function parseAlertEmail(email: AlertEmail, site: AlertSite): Posting[] {
       location: lines[1] ?? "Israel",
       url: SITES[site].url(id, href),
       postedAt: email.date?.toISOString(),
-      description: truncate(lines.slice(2).join("\n") || `From job alert: ${clean(email.subject)}`),
+      description: truncate(lines.slice(2).join("\n") || `From job alert: ${clean(email.subject)} ${NO_DESCRIPTION}`),
     });
   }
   return [...byId.values()].filter((p) => p.title !== "(untitled)");

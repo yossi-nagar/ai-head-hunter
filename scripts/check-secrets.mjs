@@ -42,7 +42,7 @@ const SECRETS = [
 ];
 
 // Skipped for package-lock.json, which is full of hashes.
-const ALLOWED_EMAIL = /@(users\.noreply\.github\.com|([a-z0-9-]+\.)*example\.(com|org|net))$|^(noreply@(anthropic|github)\.com|git@github\.com)$/i;
+const ALLOWED_EMAIL = /@(users\.noreply\.github\.com|([a-z0-9-]+\.)*example\.(com|org|net))$|^(noreply@(anthropic|github)\.com|git@github\.com|(jobalerts-noreply|invitations)@linkedin\.com|alljobs@alljob\.co\.il)$/i;
 const CREDENTIAL = /(?:key|secret|token|passw(?:or)?d|pwd|authorization)["'`]?\s*[:=]\s*["'`]?(?:bearer\s+)?([A-Za-z0-9_\-/+=.]{16,})/gi;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const PHONE = /(?<![\w.])(?:\+\d{1,3}[-. ()]*(?:\d[-. ()]*){7,11}\d|0(?:5\d|7\d|[23489])[- ]?\d{3}[- ]?\d{4})(?![\w.])/g;

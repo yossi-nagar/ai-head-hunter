@@ -86,8 +86,8 @@ export function createServer(): McpServer {
         sites: z.array(z.enum(ALERT_SITES)).optional().describe("Default: all three"),
         days: z.number().int().min(1).max(60).default(7).describe("How far back to read alerts"),
         query: z.string().optional().describe("Optional whole-word filter, e.g. 'react'"),
-        maxEmails: z.number().int().min(1).max(100).default(40),
-        limit: z.number().int().min(1).max(200).default(60).describe("Max postings returned"),
+        maxEmails: z.number().int().min(1).max(100).default(40).describe("Max emails read, shared fairly between the sites"),
+        limit: z.number().int().min(1).max(200).default(60).describe("Max postings returned, shared fairly between the sites"),
       },
       outputSchema: {
         postings: z.array(PostingSchema),

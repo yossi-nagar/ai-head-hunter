@@ -3,7 +3,7 @@ import { simpleParser } from "mailparser";
 import { parse } from "node-html-parser";
 import type { AlertSite, Posting } from "../types.js";
 import { matchesFilters } from "../sources/text.js";
-import { parseAlertEmail, siteOf, SITES, type AlertEmail } from "./parsers.js";
+import { hasDescription, isAccountEmail, parseAlertEmail, siteOf, SITES, type AlertEmail } from "./parsers.js";
 
 /**
  * Gmail over IMAP with an app password (Google Account → Security → 2-Step Verification → App passwords).
@@ -39,18 +39,32 @@ async function withAllMail<T>(fn: (client: ImapFlow) => Promise<T>): Promise<T> 
   }
 }
 
-/** Fetch alert emails from the given sites, newest first. Uses Gmail's own search syntax (X-GM-RAW). */
+/** Take up to `limit` items, one from each list in turn, so a long list cannot crowd out the others. */
+export function fairShare<T>(lists: T[][], limit: number): T[] {
+  const longest = Math.max(0, ...lists.map((l) => l.length));
+  const picked: T[] = [];
+  for (let i = 0; i < longest && picked.length < limit; i++)
+    for (const list of lists) if (i < list.length && picked.length < limit) picked.push(list[i]!);
+  return picked;
+}
+
+/** Fetch alert emails, newest first, with `maxEmails` shared fairly between the sites. Uses Gmail's own search syntax (X-GM-RAW). */
 export async function fetchAlertEmails(sites: AlertSite[], days: number, maxEmails: number): Promise<AlertEmail[]> {
-  const from = sites.map((s) => SITES[s].domain).join(" OR ");
   return withAllMail(async (client) => {
-    const uids = (await client.search({ gmraw: `from:(${from}) newer_than:${days}d` }, { uid: true })) || [];
-    const newest = uids.sort((a, b) => b - a).slice(0, maxEmails);
+    const uidsBySite: number[][] = [];
+    for (const site of sites) {
+      const from = SITES[site].senders.join(" OR ");
+      const uids = (await client.search({ gmraw: `from:(${from}) newer_than:${days}d` }, { uid: true })) || [];
+      uidsBySite.push(uids.sort((a, b) => b - a));
+    }
+    const newest = fairShare(uidsBySite, maxEmails);
     if (!newest.length) return [];
 
     const emails: AlertEmail[] = [];
     for await (const msg of client.fetch(newest, { source: true }, { uid: true })) {
       if (!msg.source) continue;
       const parsed = await simpleParser(msg.source);
+      if (isAccountEmail(parsed.subject ?? "")) continue;
       emails.push({
         messageId: parsed.messageId ?? String(msg.uid),
         from: parsed.from?.text ?? "",
@@ -80,8 +94,7 @@ export interface AlertResult {
 
 export async function searchAlerts(req: AlertSearch, fetchEmails = fetchAlertEmails): Promise<AlertResult> {
   const emails = await fetchEmails(req.sites, req.days, req.maxEmails);
-  const seen = new Set<string>();
-  const postings: Posting[] = [];
+  const byId = new Map<string, Posting>();
   const summary: AlertResult["emails"] = [];
   const errors: AlertResult["errors"] = [];
 
@@ -96,17 +109,20 @@ export async function searchAlerts(req: AlertSearch, fetchEmails = fetchAlertEma
     }
     summary.push({ site, subject: email.subject, date: email.date?.toISOString(), jobsFound: jobs.length });
     for (const p of jobs) {
-      // The same job shows up in several daily alerts; keep the newest.
-      if (seen.has(p.id)) continue;
-      seen.add(p.id);
-      if (matchesFilters(p, { query: req.query })) postings.push(p);
+      // The same job shows up in several alerts. Keep the newest, unless only an older one has a description.
+      const newer = byId.get(p.id);
+      if (!newer) byId.set(p.id, p);
+      else if (!hasDescription(newer) && hasDescription(p)) byId.set(p.id, { ...p, postedAt: newer.postedAt });
     }
   }
   for (const site of req.sites)
     if (!summary.some((e) => e.site === site))
-      errors.push({ source: site, error: `no alert emails from ${SITES[site].domain} in the last ${req.days} days` });
+      errors.push({ source: site, error: `no alert emails from ${SITES[site].senders.join(" / ")} in the last ${req.days} days` });
 
-  return { postings: postings.slice(0, req.limit), emails: summary, errors };
+  const matches = [...byId.values()].filter((p) => matchesFilters(p, { query: req.query }));
+  const postings = fairShare(req.sites.map((s) => matches.filter((p) => p.source === s)), req.limit);
+  postings.sort((a, b) => (b.postedAt ?? "").localeCompare(a.postedAt ?? ""));
+  return { postings, emails: summary, errors };
 }
 
 /** Raw view of recent alert emails, for writing or fixing a site parser. */
