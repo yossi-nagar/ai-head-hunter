@@ -57,7 +57,13 @@ cp data/cv.example.md data/cv.md   # then edit it; it is git-ignored
 
 ### Connect to Claude Desktop
 
-Settings → Developer → Edit Config, then add:
+Open `claude_desktop_config.json` from Settings → Developer → Edit Config. If your version has no Developer section, open the file directly. On Windows, this PowerShell command finds it (the location can vary by version):
+
+```powershell
+Get-ChildItem "$env:APPDATA\Claude", "$env:LOCALAPPDATA\Claude-Data" -Recurse -Depth 2 -Filter claude_desktop_config.json -ErrorAction Ignore
+```
+
+Then add:
 
 ```json
 {
@@ -77,9 +83,25 @@ Restart Claude Desktop and try:
 
 ### Connect to Claude Code
 
-```bash
-claude mcp add ai-head-hunter -e RAPIDAPI_KEY=your-key -- node /ABSOLUTE/PATH/TO/ai-head-hunter/dist/index.js
+Run `npm run build` first. These commands ask for the key with a hidden prompt, so it stays out of your shell history. Run them one line at a time from the project folder.
+
+PowerShell 7:
+
+```powershell
+$key = Read-Host "RapidAPI key" -MaskInput
+claude mcp add ai-head-hunter --scope user -e "RAPIDAPI_KEY=$key" '--' node "$PWD\dist\index.js"
+Remove-Variable key
 ```
+
+Bash:
+
+```bash
+read -rsp "RapidAPI key: " key; echo
+claude mcp add ai-head-hunter --scope user -e "RAPIDAPI_KEY=$key" -- node "$PWD/dist/index.js"
+unset key
+```
+
+`--scope user` makes the server available in every folder. The key is stored in plain text in `~/.claude.json`, so don't share or commit that file. Start a new Claude Code session, then type `/mcp` to see the server and its tools.
 
 ## Job sources
 
