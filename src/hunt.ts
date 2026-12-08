@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import { runHunt } from "./agents/hunt.js";
+
+const USAGE = `Usage: npm run hunt -- "<what you are looking for>" [options]
+
+  --max <n>        postings to score (default 10)
+  --pitches <n>    pitches to write for the best matches (default 3)
+  --min-score <n>  lowest score that gets a pitch (default 70)
+  --name <label>   name of the saved run (default "hunt")
+  --sample         offline demo with fictional postings`;
+
+function parse() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      max: { type: "string", default: "10" },
+      pitches: { type: "string", default: "3" },
+      "min-score": { type: "string", default: "70" },
+      name: { type: "string" },
+      sample: { type: "boolean", default: false },
+    },
+  });
+  const int = (flag: "max" | "pitches" | "min-score", min: number, max: number) => {
+    const n = Number(values[flag]);
+    if (!Number.isInteger(n) || n < min || n > max) throw new Error(`--${flag} must be a whole number from ${min} to ${max}`);
+    return n;
+  };
+  const goal = positionals.join(" ").trim();
+  if (!goal) throw new Error("Say what you are looking for.");
+  return {
+    goal,
+    maxMatches: int("max", 1, 50),
+    maxPitches: int("pitches", 0, 20),
+    minScore: int("min-score", 0, 100),
+    runName: values.name,
+    sample: values.sample,
+  };
+}
+
+let req: ReturnType<typeof parse>;
+try {
+  req = parse();
+} catch (e) {
+  console.error(`${(e as Error).message}\n\n${USAGE}`);
+  process.exit(2);
+}
+
+try {
+  const report = await runHunt(req, { log: (line) => console.error(line) });
+  if (report.usedExampleCv) console.log("Note: this used the example CV. Add yours as data/cv.md.\n");
+  for (const r of report.results) {
+    console.log(`${String(r.score).padStart(3)}  ${r.title} | ${r.company}\n     ${r.url ?? ""}`);
+    for (const reason of r.reasons) console.log(`     - ${reason}`);
+    if (r.pitch) console.log(`\n${r.pitch}\n`);
+  }
+  console.log(`\nSearch: ${report.searchNotes}`);
+  for (const e of report.errors) console.log(`Error: ${e}`);
+  console.log(`Estimated cost: $${report.costUsd.toFixed(2)}${report.file ? `\nSaved: ${report.file}` : ""}`);
+} catch (e) {
+  console.error(`Hunt failed: ${(e as Error).message}`);
+  process.exitCode = 1;
+}

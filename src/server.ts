@@ -17,10 +17,9 @@ function ok<T extends Record<string, unknown>>(data: T) {
 /** Descriptions in search results are trimmed to this; get_postings returns the full text. */
 const SUMMARY_CHARS = 400;
 
-export function createServer(): McpServer {
+/** `cache` holds the postings seen in this session, so get_postings can return full text without refetching. */
+export function createServer(cache = new Map<string, Posting>()): McpServer {
   const server = new McpServer({ name: "ai-head-hunter", version: "0.3.0" });
-  /** Postings seen in this session, so get_postings can return full text without refetching. */
-  const cache = new Map<string, Posting>();
 
   // ---------------------------------------------------------------- fetch_postings
   server.registerTool(

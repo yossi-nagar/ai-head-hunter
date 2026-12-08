@@ -24,7 +24,7 @@ Run it on demand from Claude Desktop, Claude Code, or a web UI: it finds job pos
 | Day | Milestone | Status |
 |-----|-----------|--------|
 | 1 | MCP server with job-search tools | ✅ |
-| 2 | Agent team: Orchestrator, Matcher, Tailor | ⏳ |
+| 2 | Agent team: Orchestrator, Matcher, Tailor | ✅ |
 | 3 | Reviewer loop, tracing, retries, cost limits | ⏳ |
 | 4 | `run_job_hunt` on-demand tool, HTTP endpoint, React UI, evals | ⏳ |
 | 5 | Deploy to AWS Lambda, demo | ⏳ |
@@ -106,6 +106,25 @@ unset key
 
 `--scope user` makes the server available in every folder. The key is stored in plain text in `~/.claude.json`, so don't share or commit that file. Start a new Claude Code session, then type `/mcp` to see the server and its tools.
 
+## Run the agent team
+
+```bash
+npm run hunt -- "senior full stack engineer in Israel" --sample --max 3 --pitches 1   # fictional postings
+npm run hunt -- "senior full stack or AI engineer, Tel Aviv area, last 7 days"
+```
+
+1. The **Orchestrator** searches with this project's MCP tools and returns a shortlist of posting ids.
+2. One **Matcher** per posting scores it 0-100 against your CV, up to four at a time.
+3. The **Tailor** writes a pitch for the best matches, using only facts from your CV.
+
+Code drives the steps and looks postings up by id, so an agent cannot invent a job. Agents get no file, shell or web tools,
+because posting text is untrusted. Results are saved in `data/results/`.
+
+- **Node:** this command needs 22.9 or later.
+- **Claude access:** uses your Claude Code login, or `ANTHROPIC_API_KEY` if it is set. Every run uses tokens; the estimate is printed at the end.
+- **Job sources:** copy `.env.example` to `.env` (git-ignored) and fill in the Gmail and RapidAPI values. Keys given to `claude mcp add` are not visible to this command.
+- **Model:** `claude-opus-5-5`. Set `HEAD_HUNTER_MODEL` to use another one.
+
 ## Job-alert emails (LinkedIn, AllJobs, GotFriends)
 
 This is the main source for jobs in Israel. No scraping: the sites email you, and the server reads those emails.
@@ -153,6 +172,8 @@ src/
   server.ts         MCP server and tool definitions
   types.ts          Zod schemas (Posting, Result)
   storage.ts        CV and results on disk (DATA_DIR overrides data/)
+  hunt.ts           command line for the agent team
+  agents/           run-agent.ts (one Claude Agent SDK call) and hunt.ts (Orchestrator → Matchers → Tailor)
   alerts/           gmail.ts (IMAP, read-only) and parsers.ts (LinkedIn, AllJobs, GotFriends)
   sources/          jsearch, remote-boards (remotive, remoteok, himalayas),
                     greenhouse, lever, sample; index.ts fans out + de-dupes
@@ -160,5 +181,5 @@ data/
   cv.example.md     template CV
   sample-postings.json  offline postings, reused later as the eval set
 test/
-  server.test.ts
+  server.test.ts, alerts.test.ts, hunt.test.ts
 ```
