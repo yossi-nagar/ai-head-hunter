@@ -9,18 +9,30 @@ import { ALERT_SITES, PostingSchema, ResultSchema, SOURCE_NAMES, type Posting } 
 /** Helper: return the same data as text (for any client) and as structuredContent (for typed clients). */
 function ok<T extends Record<string, unknown>>(data: T) {
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+    content: [{ type: "text" as const, text: JSON.stringify(data) }],
     structuredContent: data,
   };
 }
 
 /** Descriptions in search results are trimmed to this; get_postings returns the full text. */
 const SUMMARY_CHARS = 400;
+/** Remote boards can list dozens of countries. */
+const SUMMARY_LOCATION_CHARS = 120;
+const withDetail = (postings: Posting[], detail: "summary" | "full") =>
+  detail === "full" ? postings : postings.map((p) => ({
+        ...p,
+        location: truncate(p.location, SUMMARY_LOCATION_CHARS),
+        description: truncate(p.description, SUMMARY_CHARS),
+      }));
 
-export function createServer(): McpServer {
+/** Every tool this server registers. */
+export const TOOL_NAMES = [
+  "fetch_postings", "fetch_job_alerts", "inspect_alert_emails", "get_postings", "get_my_cv", "save_results", "list_results",
+] as const;
+
+/** `cache` holds the postings seen in this session, so get_postings can return full text without refetching. */
+export function createServer(cache = new Map<string, Posting>()): McpServer {
   const server = new McpServer({ name: "ai-head-hunter", version: "0.3.0" });
-  /** Postings seen in this session, so get_postings can return full text without refetching. */
-  const cache = new Map<string, Posting>();
 
   // ---------------------------------------------------------------- fetch_postings
   server.registerTool(
@@ -66,9 +78,7 @@ export function createServer(): McpServer {
     async ({ detail, ...args }) => {
       const res = await searchAll(args);
       for (const p of res.postings) cache.set(p.id, p);
-      const postings =
-        detail === "full" ? res.postings : res.postings.map((p) => ({ ...p, description: truncate(p.description, SUMMARY_CHARS) }));
-      return ok({ ...res, postings });
+      return ok({ ...res, postings: withDetail(res.postings, detail) });
     },
   );
 
@@ -88,6 +98,10 @@ export function createServer(): McpServer {
         query: z.string().optional().describe("Optional whole-word filter, e.g. 'react'"),
         maxEmails: z.number().int().min(1).max(100).default(40).describe("Max emails read, shared fairly between the sites"),
         limit: z.number().int().min(1).max(200).default(60).describe("Max postings returned, shared fairly between the sites"),
+        detail: z
+          .enum(["summary", "full"])
+          .default("summary")
+          .describe("'summary' trims descriptions to keep the response small; read full text with get_postings"),
       },
       outputSchema: {
         postings: z.array(PostingSchema),
@@ -95,12 +109,12 @@ export function createServer(): McpServer {
         errors: z.array(z.object({ source: z.string(), error: z.string() })),
       },
     },
-    async ({ sites, ...rest }) => {
+    async ({ sites, detail, ...rest }) => {
       const reason = gmailUnavailable();
       if (reason) return { isError: true, content: [{ type: "text" as const, text: reason }] };
       const res = await searchAlerts({ sites: sites?.length ? sites : [...ALERT_SITES], ...rest });
       for (const p of res.postings) cache.set(p.id, p);
-      return ok({ ...res });
+      return ok({ ...res, postings: withDetail(res.postings, detail) });
     },
   );
 

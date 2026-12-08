@@ -92,6 +92,16 @@ interface HimalayasJob {
   categories?: string[];
 }
 
+const ISRAELI_PLACE =
+  /tel[ -]?aviv|jerusalem|haifa|herzl?iya|ramat gan|petah? tikva|netanya|ra'?anana|rehovot|rishon|holon|kfar saba|hod hasharon|be'?er sheva|yokneam|gush dan|[א-ת]/i;
+
+/** Himalayas only accepts a country, and answers 400 to a city. Undefined means any country. */
+export function himalayasCountry(location?: string): string | undefined {
+  const place = location?.trim();
+  if (!place || /^(remote|worldwide|anywhere|global)$/i.test(place)) return undefined;
+  return ISRAELI_PLACE.test(place) ? "Israel" : place.split(",").pop()!.trim();
+}
+
 export const himalayas: Source = {
   name: "himalayas",
   kind: "search",
@@ -101,12 +111,16 @@ export const himalayas: Source = {
     // `country` also keeps worldwide-friendly jobs unless exclude_worldwide is set.
     const base = new URLSearchParams({ sort: "recent" });
     if (opts.query) base.set("q", opts.query);
-    if (opts.location) base.set("country", opts.location);
+    const country = himalayasCountry(opts.location);
+    if (country) base.set("country", country);
 
     const jobs: HimalayasJob[] = [];
     for (let page = 1; page <= 3 && jobs.length < opts.limit * 2; page++) {
       base.set("page", String(page));
-      const body = await getJson<{ jobs?: HimalayasJob[] }>(`https://himalayas.app/jobs/api/search?${base}`, fetchImpl);
+      const body = await getJson<{ jobs?: HimalayasJob[] }>(`https://himalayas.app/jobs/api/search?${base}`, fetchImpl).catch((e: Error) => {
+        if (country && /HTTP 400/.test(e.message)) throw new Error(`HTTP 400 from Himalayas: "${country}" may not be a country. Use a country, e.g. 'Israel'.`);
+        throw e;
+      });
       if (!body.jobs?.length) break;
       jobs.push(...body.jobs);
     }

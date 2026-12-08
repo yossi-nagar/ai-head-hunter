@@ -14,3 +14,4 @@ dist/
 data/cv.*
 !data/cv.example.md
 data/results/
+data/traces/
