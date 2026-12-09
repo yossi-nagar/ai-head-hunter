@@ -116,7 +116,7 @@ npm run watch                       # waits for new AllJobs alerts and emails yo
 ```
 
 - **Report:** reads every alert email from AllJobs, GotFriends and LinkedIn in the last `--hours` (default 24), scores every job in them
-  and lists those at `--min-score` (default 75) or above, best first, with the reasons in Hebrew. The HTML report is saved in `data/reports/`.
+  and lists those at `--min-score` (default 75) or above, best first, with the reasons in Hebrew, written to you ("יש לך"). The HTML report is saved in `data/reports/`.
   A day of alerts (about 180 jobs) took 80 seconds and cost about $1.35.
 - **Watch:** keeps a connection to Gmail open (IMAP IDLE), so a new alert is handled within seconds; it also checks every 5 minutes in case a push is missed.
   It emails only jobs at the minimum score that it has not emailed before. `--sites alljobs,gotfriends` watches more sites.
@@ -125,7 +125,9 @@ npm run watch                       # waits for new AllJobs alerts and emails yo
 - **No double cost:** scores are kept in `data/scores.json` for 30 days, so a job that appears in several alerts is scored once. Changing your CV scores jobs again.
 - **Batches:** each Matcher run scores 8 jobs, so the CV is sent once per 8 jobs rather than once per job.
 - **Email:** sent through Gmail with the same app password, to `REPORT_TO` or to yourself.
-- **Limit:** many AllJobs alerts include only part of the job description. A job without a description is scored on its title, company and location, and gets at most 75.
+- **Emails only, full descriptions only:** no job site is visited. A job is scored only when its email has the whole description:
+  not missing, not cut off with "...", and at least 200 characters. Today that means GotFriends: LinkedIn alerts have no
+  descriptions and AllJobs alerts cut them at about 140 characters. Skipped jobs are counted in the report.
 
 ## Run the agent team
 

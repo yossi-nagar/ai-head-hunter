@@ -47,7 +47,9 @@ const scoresFile = () => path.join(dataDir(), "scores.json");
 /** Scores older than this are forgotten. Job alerts rarely repeat a job after that long. */
 const KEEP_SCORES_DAYS = 30;
 
-export const cvHash = (cv: string) => createHash("sha256").update(cv).digest("hex").slice(0, 16);
+/** Raise when scoring changes enough that old scores should go. Scores are kept per CV and per this version. */
+export const SCORING_VERSION = 3;
+export const cvHash = (cv: string) => createHash("sha256").update(`v${SCORING_VERSION}\n${cv}`).digest("hex").slice(0, 16);
 
 export async function loadScores(): Promise<Map<string, StoredScore>> {
   try {

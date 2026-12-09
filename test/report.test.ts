@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { scoreAlerts } from "../src/agents/alerts-report.js";
 import type { AgentSpec, RunAgent } from "../src/agents/run-agent.js";
 import { scorePostings } from "../src/agents/score.js";
-import type { AlertEmail } from "../src/alerts/parsers.js";
+import { hasFullDescription, type AlertEmail } from "../src/alerts/parsers.js";
 import { buildReport } from "../src/report-html.js";
 import { parseSites } from "../src/report-args.js";
 import { cvHash, loadScores, saveScores, type StoredScore } from "../src/storage.js";
@@ -95,29 +95,54 @@ const alert: AlertEmail = {
   </table>`,
 };
 
+const full = "דרוש/ה Full Stack Developer בכיר/ה לצוות מוצר. " + "עבודה עם React, Node.js ו-AWS, הובלת פיצ'רים מקצה לקצה. ".repeat(4);
+const gotfriends: AlertEmail = {
+  messageId: "2",
+  from: "GotFriends (gotfriends.co.il)",
+  subject: "משרות חמות",
+  date: new Date(),
+  text: "",
+  html: `<p><a href="https://www.gotfriends.co.il/jobslobby/software/full-stack-developer/155001/">Full Stack Developer בחברת סטארט-אפ</a><br>סטארט-אפ<br>ת"א והמרכז<br>${full}</p>
+    <p><a href="https://www.gotfriends.co.il/jobslobby/software/full-stack-developer/155002/">Backend Developer בחברת פינטק</a><br>פינטק<br>ת"א והמרכז<br>${full}</p>`,
+};
+
 describe("scoreAlerts", () => {
-  it("scores every job in the emails, asks for Hebrew reasons and keeps those at the minimum score", async () => {
+  it("scores only jobs with a full description, asks for reasons to the reader and keeps those at the minimum score", async () => {
     const specs: AgentSpec<unknown>[] = [];
     const runAgent = (async (spec: AgentSpec<unknown>) => {
       specs.push(spec);
       const ids = [...spec.prompt.matchAll(/"id": "([^"]+)"/g)].map((m) => m[1]!);
-      const scores = ids.map((id) => ({ id, score: id.endsWith("789") ? 80 : 60, reasons: ["סיבה"] }));
+      const scores = ids.map((id) => ({ id, score: id.endsWith("001") ? 80 : 60, reasons: ["יש לך ניסיון"] }));
       return { output: spec.output.parse({ scores }), costUsd: 0.05 };
     }) as RunAgent;
-    const run = await scoreAlerts({ emails: [alert], sites: ["linkedin", "alljobs"], minScore: 75, budgetUsd: 1, runName: "t" }, { runAgent });
+    const req = { emails: [alert, gotfriends], sites: ["linkedin", "gotfriends", "alljobs"] as const, minScore: 75, budgetUsd: 1, runName: "t" };
+    const run = await scoreAlerts({ ...req, sites: [...req.sites] }, { runAgent });
     expect(specs).toHaveLength(1);
-    expect(specs[0]!.prompt).toContain("Hebrew");
+    expect(specs[0]!.prompt).toContain("second person");
+    expect(specs[0]!.prompt).not.toContain("linkedin:"); // LinkedIn alerts have no description
+    expect(run.skipped).toBe(2);
+    expect([...run.postings.keys()]).toEqual(["gotfriends:155001", "gotfriends:155002"]);
     expect(run.results.map((r) => r.score)).toEqual([80, 60]);
-    expect(run.matches.map((m) => m.title)).toEqual(["Senior Full Stack Engineer"]);
+    expect(run.matches.map((m) => m.postingId)).toEqual(["gotfriends:155001"]);
     expect(run.errors).toEqual([]); // no "no AllJobs emails" noise
     expect(run.costUsd).toBeCloseTo(0.05);
 
     // The same alert again costs nothing.
     specs.length = 0;
-    const again = await scoreAlerts({ emails: [alert], sites: ["linkedin"], minScore: 75, budgetUsd: 1, runName: "t" }, { runAgent });
+    const again = await scoreAlerts({ ...req, sites: [...req.sites] }, { runAgent });
     expect(specs).toHaveLength(0);
     expect(again.reused).toBe(2);
-    expect(JSON.parse(await readFile(path.join(process.env.DATA_DIR!, "scores.json"), "utf8"))).toHaveProperty(["linkedin:4123456789"]);
+    expect(JSON.parse(await readFile(path.join(process.env.DATA_DIR!, "scores.json"), "utf8"))).toHaveProperty(["gotfriends:155001"]);
+  });
+});
+
+describe("hasFullDescription", () => {
+  it("rejects missing, cut and very short descriptions", () => {
+    const p = posting("a:1");
+    expect(hasFullDescription({ ...p, description: full })).toBe(true);
+    expect(hasFullDescription({ ...p, description: full + "..." })).toBe(false);
+    expect(hasFullDescription({ ...p, description: full + "…" })).toBe(false);
+    expect(hasFullDescription({ ...p, description: "סוג משרה: משרה מלאה" })).toBe(false);
   });
 });
 

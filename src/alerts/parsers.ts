@@ -101,6 +101,15 @@ const NOISE = /^(view job|apply|easy apply|הגש(ת)? מועמדות|שלחו �
 const NO_DESCRIPTION = "(the email has no description)";
 export const hasDescription = (p: Posting) => !p.description.endsWith(NO_DESCRIPTION);
 
+/** Shorter than this, a description cannot say what the job needs. */
+const MIN_FULL_DESCRIPTION = 200;
+/**
+ * The email holds the whole job description: not missing, not cut off with "...", and long enough to judge.
+ * LinkedIn alerts have no descriptions and AllJobs alerts cut them at about 140 characters; GotFriends sends full ones.
+ */
+export const hasFullDescription = (p: Posting) =>
+  hasDescription(p) && !/(?:\.\.\.|…)\s*$/.test(p.description) && p.description.trim().length >= MIN_FULL_DESCRIPTION;
+
 /** AllJobs puts the industry in the company field when the employer is hidden: "כללי", "הייטק / חומרה / תוכנה / סייבר". */
 const INDUSTRY = /^(?:כללי|אחר|אינטרנט ודיגיטל|[א-ת ]+(?: \/ [א-ת ]+)+)$/;
 const alljobsCompany = (name = "") => {

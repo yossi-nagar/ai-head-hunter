@@ -70,7 +70,7 @@ async function handle(emails: AlertEmail[]) {
   // A job can come again in a later alert: email it once.
   const store = await loadScores();
   const fresh = run.matches.filter((m) => !store.get(m.postingId)?.notifiedAt);
-  log(`${run.postings.size} jobs, ${run.matches.length} scored ${opts.minScore}+, ${fresh.length} new. Cost $${run.costUsd.toFixed(2)} (today $${spent.usd.toFixed(2)}).`);
+  log(`${run.postings.size} jobs with a full description (${run.skipped} without, skipped), ${run.matches.length} scored ${opts.minScore}+, ${fresh.length} new. Cost $${run.costUsd.toFixed(2)} (today $${spent.usd.toFixed(2)}).`);
   for (const m of run.results) log(`  ${String(m.score).padStart(3)}  ${m.title} | ${m.company}`);
   if (!fresh.length) return;
 
@@ -83,6 +83,7 @@ async function handle(emails: AlertEmail[]) {
       emailCount: run.emailCount,
       scoredCount: run.postings.size,
       reused: run.reused,
+    skipped: run.skipped,
       costUsd: run.costUsd,
       errors: run.errors,
       usedExampleCv: run.usedExampleCv,
