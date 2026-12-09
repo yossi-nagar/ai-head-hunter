@@ -1,4 +1,5 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Result } from "./types.js";
@@ -28,6 +29,56 @@ export async function saveResults(runName: string, results: Result[]): Promise<s
   const file = path.join(resultsDir(), `${stamp}_${safe}.json`);
   const sorted = [...results].sort((a, b) => b.score - a.score);
   await writeFile(file, JSON.stringify({ runName, savedAt: new Date().toISOString(), results: sorted }, null, 2));
+  return file;
+}
+
+/** A score kept so the same job is not scored (and paid for) again. */
+export interface StoredScore {
+  score: number;
+  reasons: string[];
+  scoredAt: string;
+  /** Hash of the CV it was scored against: a new CV means new scores. */
+  cv: string;
+  /** When a watch alert about this job was sent, so it is sent once. */
+  notifiedAt?: string;
+}
+
+const scoresFile = () => path.join(dataDir(), "scores.json");
+/** Scores older than this are forgotten. Job alerts rarely repeat a job after that long. */
+const KEEP_SCORES_DAYS = 30;
+
+export const cvHash = (cv: string) => createHash("sha256").update(cv).digest("hex").slice(0, 16);
+
+export async function loadScores(): Promise<Map<string, StoredScore>> {
+  try {
+    return new Map(Object.entries(JSON.parse(await readFile(scoresFile(), "utf8")) as Record<string, StoredScore>));
+  } catch {
+    return new Map();
+  }
+}
+
+/** Merges into the file, so the watcher and a report running at the same time keep each other's scores. */
+export async function saveScores(scores: Map<string, StoredScore>): Promise<void> {
+  const cutoff = new Date(Date.now() - KEEP_SCORES_DAYS * 86_400_000).toISOString();
+  const merged = await loadScores();
+  for (const [id, s] of scores) {
+    const old = merged.get(id);
+    merged.set(id, { ...s, notifiedAt: s.notifiedAt ?? old?.notifiedAt });
+  }
+  const kept = [...merged].filter(([, s]) => s.scoredAt >= cutoff);
+  await mkdir(dataDir(), { recursive: true });
+  // Write then rename, so a crash never leaves half a file.
+  const tmp = `${scoresFile()}.${process.pid}.tmp`;
+  await writeFile(tmp, JSON.stringify(Object.fromEntries(kept), null, 1));
+  await rename(tmp, scoresFile());
+}
+
+/** Save an HTML report in data/reports/ and return its path. */
+export async function saveReport(name: string, html: string): Promise<string> {
+  const dir = path.join(dataDir(), "reports");
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}_${name.replace(/[^a-zA-Z0-9_-]+/g, "-")}.html`);
+  await writeFile(file, html);
   return file;
 }
 

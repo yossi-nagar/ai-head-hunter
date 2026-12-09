@@ -9,6 +9,7 @@ const USAGE = `Usage: npm run hunt -- "<what you are looking for>" [options]
   --min-score <n>  lowest score that gets a pitch (default 70)
   --budget <usd>   spending limit for the run, estimated (default 3)
   --name <label>   name of the saved run (default "hunt")
+  --web            also search remote job boards abroad (off by default: your job alerts cover Israel)
   --sample         offline demo with fictional postings`;
 
 function parse() {
@@ -21,6 +22,7 @@ function parse() {
       budget: { type: "string", default: "3" },
       name: { type: "string" },
       sample: { type: "boolean", default: false },
+      web: { type: "boolean", default: false },
     },
   });
   const int = (flag: "max" | "pitches" | "min-score", min: number, max: number) => {
@@ -40,6 +42,7 @@ function parse() {
     budgetUsd,
     runName: values.name,
     sample: values.sample,
+    web: values.web,
   };
 }
 

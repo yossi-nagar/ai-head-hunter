@@ -7,10 +7,10 @@ import { sample } from "./sample.js";
 
 export const SOURCES: Record<SourceName, Source> = { jsearch, remotive, remoteok, himalayas, greenhouse, lever, sample };
 
-/** Default when the caller names no sources: every search source that is usable right now. */
+/** Default when the caller names no sources: every free search source that is usable right now. JSearch must be named. */
 export function defaultSources(): SourceName[] {
   return Object.values(SOURCES)
-    .filter((s) => s.kind === "search" && !s.unavailable?.())
+    .filter((s) => s.kind === "search" && !s.optIn && !s.unavailable?.())
     .map((s) => s.name);
 }
 

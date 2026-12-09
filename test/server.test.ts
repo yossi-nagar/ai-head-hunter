@@ -119,10 +119,10 @@ const ROUTES = {
 };
 
 describe("searchAll", () => {
-  it("defaults to every free search source; jsearch is skipped without a key", () => {
+  it("defaults to the free search sources; jsearch only when named, even with a key", () => {
     expect(defaultSources()).toEqual(["remotive", "remoteok", "himalayas"]);
     process.env.RAPIDAPI_KEY = "x";
-    expect(defaultSources()).toContain("jsearch");
+    expect(defaultSources()).toEqual(["remotive", "remoteok", "himalayas"]);
   });
 
   it("searches all employers, filters, de-duplicates and tolerates a failing source", async () => {
