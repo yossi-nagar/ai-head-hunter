@@ -62,6 +62,7 @@ try {
     emailCount: run.emailCount,
     scoredCount: run.postings.size,
     reused: run.reused,
+    skipped: run.skipped,
     costUsd: run.costUsd,
     errors: run.errors,
     usedExampleCv: run.usedExampleCv,

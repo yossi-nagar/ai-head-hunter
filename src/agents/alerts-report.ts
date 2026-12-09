@@ -1,5 +1,5 @@
 import { searchAlerts } from "../alerts/gmail.js";
-import type { AlertEmail } from "../alerts/parsers.js";
+import { hasFullDescription, type AlertEmail } from "../alerts/parsers.js";
 import { loadScores, readCv, saveScores } from "../storage.js";
 import type { AlertSite, Posting, Result } from "../types.js";
 import { runAgent as realRunAgent, type RunAgent } from "./run-agent.js";
@@ -16,7 +16,7 @@ export interface ScoreAlertsRequest {
 }
 
 export interface ScoreAlertsReport {
-  /** Every job found in the emails, by id. */
+  /** Every job found in the emails with a full description, by id. */
   postings: Map<string, Posting>;
   /** Every job scored, best first. */
   results: Result[];
@@ -25,14 +25,18 @@ export interface ScoreAlertsReport {
   emailCount: number;
   /** Jobs whose score came from an earlier run, at no cost. */
   reused: number;
+  /** Jobs left out because the email has no full description. */
+  skipped: number;
   errors: string[];
   costUsd: number;
   traceFile: string;
   usedExampleCv: boolean;
 }
 
-/** The user reads the report in Hebrew. */
-const REASONS_LANGUAGE = "Write the reasons in Hebrew.";
+/** The report is read by the candidate, in Hebrew. */
+const REASONS_LANGUAGE =
+  'Write the reasons in Hebrew, speaking to the candidate directly in the second person masculine singular ("יש לך", "אין לך", "הניסיון שלך"). ' +
+  'Never write about the candidate in the third person ("הוא", "לו", "המועמד").';
 
 /**
  * Turn alert emails into scored jobs: parse every job in them (no Orchestrator, no search: the alerts already follow
@@ -49,13 +53,15 @@ export async function scoreAlerts(
   );
   // searchAlerts also reports sites that sent nothing, which is normal for a short window.
   const errors = found.errors.filter((e) => !(req.sites as string[]).includes(e.source)).map((e) => `${e.source}: ${e.error}`);
-  const postings = new Map(found.postings.map((p) => [p.id, p]));
+  // Only the emails themselves: no job site is visited. A job without its full description is left out.
+  const usable = found.postings.filter(hasFullDescription);
+  const postings = new Map(usable.map((p) => [p.id, p]));
 
   const { text: cv, isExample } = await readCv();
   const budget = new Budget(req.budgetUsd);
   const trace = fileTrace(req.runName);
   const store = await loadScores();
-  const scored = await scorePostings(found.postings, {
+  const scored = await scorePostings(usable, {
     run: supervise({ runAgent, budget, trace: trace.write, retryDelayMs }),
     cv,
     store,
@@ -74,6 +80,7 @@ export async function scoreAlerts(
     matches: scored.results.filter((r) => r.score >= req.minScore),
     emailCount: req.emails.length,
     reused: scored.reused,
+    skipped: found.postings.length - usable.length,
     errors,
     costUsd: budget.spentUsd,
     traceFile: trace.file,

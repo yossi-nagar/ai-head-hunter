@@ -9,6 +9,8 @@ export interface ReportInput {
   emailCount: number;
   scoredCount: number;
   reused: number;
+  /** Jobs left out because the email had no full description. */
+  skipped?: number;
   costUsd: number;
   errors: string[];
   usedExampleCv: boolean;
@@ -36,7 +38,9 @@ export function buildReport(r: ReportInput): Report {
   const subject = n
     ? `${n} ${n === 1 ? "משרה מתאימה" : "משרות מתאימות"} (ציון ${r.minScore}+) – ${r.period}`
     : `אין משרות עם ציון ${r.minScore}+ – ${r.period}`;
-  const summary = `נקראו ${r.emailCount} מיילים, נמצאו ${r.scoredCount} משרות${r.reused ? ` (${r.reused} מהן דורגו כבר קודם)` : ""}. עלות משוערת: $${r.costUsd.toFixed(2)}.`;
+  const summary =
+    `נקראו ${r.emailCount} מיילים, דורגו ${r.scoredCount} משרות עם תיאור מלא${r.reused ? ` (${r.reused} מהן כבר קודם)` : ""}` +
+    `${r.skipped ? `, ו-${r.skipped} משרות בלי תיאור מלא דולגו` : ""}. עלות משוערת: $${r.costUsd.toFixed(2)}.`;
   const notes = [
     ...(r.usedExampleCv ? ["הדירוג נעשה מול קורות החיים לדוגמה: הוסף את שלך בקובץ data/cv.md."] : []),
     ...r.errors.map((e) => `שגיאה: ${e}`),
