@@ -1,7 +1,8 @@
 # AI Head Hunter
 
 A multi-agent job hunter built with **TypeScript**, the **Model Context Protocol (MCP)** and the **Claude Agent SDK**.
-Run it on demand from Claude Desktop, Claude Code, or a web UI: it finds job postings, scores them against your CV, and writes tailored pitches for the best matches.
+It reads the job alerts that AllJobs, GotFriends and LinkedIn email you, scores every job against your CV, and emails you the good matches: a daily report, and a live alert seconds after a new AllJobs email arrives.
+It can also run on demand from Claude Desktop or Claude Code, and write tailored pitches for the best matches.
 
 ```
  Claude Desktop / Claude Code / Web UI
@@ -15,8 +16,8 @@ Run it on demand from Claude Desktop, Claude Code, or a web UI: it finds job pos
    │fetch_postings│ get_my_cv  │ save_results │ list_results │
    └──────┬───────┴────────────┴──────────────┴──────────────┘
           ▼
-  JSearch (LinkedIn/Indeed/Glassdoor via Google Jobs) · Remotive · Remote OK · Himalayas
-  + optional Greenhouse / Lever company boards · offline sample data
+  Job-alert emails in Gmail (AllJobs · GotFriends · LinkedIn)
+  + optional, off by default: Remotive · Remote OK · Himalayas · JSearch (RapidAPI) · Greenhouse / Lever
 ```
 
 ## Status
@@ -106,6 +107,26 @@ unset key
 
 `--scope user` makes the server available in every folder. The key is stored in plain text in `~/.claude.json`, so don't share or commit that file. Start a new Claude Code session, then type `/mcp` to see the server and its tools.
 
+## Job report and live alerts
+
+```bash
+npm run report                      # every job in the last 24 hours of alerts, scored; prints and saves the report
+npm run report -- --email           # same, and emails it to you
+npm run watch                       # waits for new AllJobs alerts and emails you each job that scores 75 or more
+```
+
+- **Report:** reads every alert email from AllJobs, GotFriends and LinkedIn in the last `--hours` (default 24), scores every job in them
+  and lists those at `--min-score` (default 75) or above, best first, with the reasons in Hebrew. The HTML report is saved in `data/reports/`.
+  A day of alerts (about 180 jobs) took 80 seconds and cost about $1.35.
+- **Watch:** keeps a connection to Gmail open (IMAP IDLE), so a new alert is handled within seconds; it also checks every 5 minutes in case a push is missed.
+  It emails only jobs at the minimum score that it has not emailed before. `--sites alljobs,gotfriends` watches more sites.
+  Limits: `--budget` per alert (default $1) and `--daily-budget` (default $5). After a restart it continues where it stopped, skipping alerts older than 24 hours.
+  Stop it with Ctrl+C.
+- **No double cost:** scores are kept in `data/scores.json` for 30 days, so a job that appears in several alerts is scored once. Changing your CV scores jobs again.
+- **Batches:** each Matcher run scores 8 jobs, so the CV is sent once per 8 jobs rather than once per job.
+- **Email:** sent through Gmail with the same app password, to `REPORT_TO` or to yourself.
+- **Limit:** many AllJobs alerts include only part of the job description. A job without a description is scored on its title, company and location, and gets at most 75.
+
 ## Run the agent team
 
 ```bash
@@ -124,7 +145,8 @@ because posting text is untrusted. Results are saved in `data/results/`.
 
 - **Node:** this command needs 22.9 or later.
 - **Claude access:** uses your Claude Code login, or `ANTHROPIC_API_KEY` if it is set. Every run uses tokens; the estimate is printed at the end.
-- **Job sources:** copy `.env.example` to `.env` (git-ignored) and fill in the Gmail and RapidAPI values. Keys given to `claude mcp add` are not visible to this command.
+- **Job sources:** copy `.env.example` to `.env` (git-ignored) and fill in the Gmail values. Keys given to `claude mcp add` are not visible to this command.
+  By default the Orchestrator reads only your job alerts. `--web` adds the remote job boards abroad.
 - **Cost limit:** `--budget 3` caps the whole run (estimated USD, default 3). At the limit, remaining steps are skipped and finished results are saved. A run can end slightly over, by the last request of each running agent.
 - **Retries:** a timeout (5 minutes), crash or overload is retried once. Sign-in, billing and usage-limit errors are not.
 - **Trace:** `data/traces/*.jsonl` (git-ignored) has one line per agent attempt: time, tokens, cost and error code, with no CV or pitch text.
@@ -144,7 +166,6 @@ claude mcp remove ai-head-hunter
 claude mcp add ai-head-hunter \
   -e GMAIL_USER=you@gmail.com \
   -e GMAIL_APP_PASSWORD="abcd efgh ijkl mnop" \
-  -e RAPIDAPI_KEY=your-key \
   -- node /ABSOLUTE/PATH/TO/ai-head-hunter/dist/index.js
 ```
 
@@ -154,18 +175,20 @@ including links hidden inside click-tracking redirects. The same job across seve
 The email and posting limits are shared fairly between the sites, so one long alert cannot crowd out the others.
 You can revoke the app password at any time from the same Google page.
 
-## Job sources (APIs)
+## Job sources (APIs, optional)
+
+Not used by the report, the watcher, or the agent team unless you pass `--web`. Only for searches abroad.
 
 | Source | Covers | Key |
 |--------|--------|-----|
-| `jsearch` | All employers, any country: LinkedIn, Indeed, Glassdoor and company sites via Google for Jobs. **The main source for on-site / hybrid jobs in Israel.** | `RAPIDAPI_KEY` (free tier on RapidAPI → subscribe to "JSearch") |
+| `jsearch` | All employers, any country: LinkedIn, Indeed, Glassdoor and company sites via Google for Jobs. Only when named in `sources`. | `RAPIDAPI_KEY` (RapidAPI → subscribe to "JSearch") |
 | `remotive` | Remote jobs, all employers | none |
 | `remoteok` | Remote jobs, all employers (credit Remote OK and link to its posting URL) | none |
 | `himalayas` | Remote jobs, all employers; searched by keyword and country on the server | none |
 | `greenhouse` / `lever` | One company's board per slug, only when you pass `companies` | none |
 | `sample` | 8 fictional postings for offline demos and evals | none |
 
-With no `sources` argument, every free source runs, plus `jsearch` when `RAPIDAPI_KEY` is set.
+With no `sources` argument, the free sources run. `jsearch` runs only when named, even if `RAPIDAPI_KEY` is set.
 
 Company slugs: `boards.greenhouse.io/<token>` and `jobs.lever.co/<name>`.
 
@@ -178,14 +201,17 @@ src/
   types.ts          Zod schemas (Posting, Result)
   storage.ts        CV and results on disk (DATA_DIR overrides data/)
   hunt.ts           command line for the agent team
-  agents/           run-agent.ts (one Claude Agent SDK call), supervisor.ts (budget, retries, trace)
+  report.ts         command line for the job report;  watch.ts: the live alert watcher
+  report-html.ts    the report as an HTML email (Hebrew, right to left);  mailer.ts: sends it through Gmail
+  agents/           run-agent.ts (one Claude Agent SDK call), supervisor.ts (budget, retries, trace),
+                    score.ts (batch Matcher with stored scores), alerts-report.ts (alert emails → scored jobs)
                     and hunt.ts (Orchestrator → Matchers → Tailor ⇄ Reviewer)
-  alerts/           gmail.ts (IMAP, read-only) and parsers.ts (LinkedIn, AllJobs, GotFriends)
+  alerts/           gmail.ts (IMAP, read-only, plus the IDLE watcher) and parsers.ts (LinkedIn, AllJobs, GotFriends)
   sources/          jsearch, remote-boards (remotive, remoteok, himalayas),
                     greenhouse, lever, sample; index.ts fans out + de-dupes
 data/
   cv.example.md     template CV
   sample-postings.json  offline postings, reused later as the eval set
 test/
-  server.test.ts, alerts.test.ts, hunt.test.ts
+  server.test.ts, alerts.test.ts, hunt.test.ts, report.test.ts
 ```

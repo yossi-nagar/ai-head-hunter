@@ -43,7 +43,12 @@ export function createServer(cache = new Map<string, Posting>()): McpServer {
         "Search open job postings across ALL employers and return them in one normalized, de-duplicated list. " +
         "By default it searches every available job-search source in parallel: " +
         Object.values(SOURCES)
-          .filter((s) => s.kind === "search")
+          .filter((s) => s.kind === "search" && !s.optIn)
+          .map((s) => `'${s.name}' (${s.coverage})`)
+          .join("; ") +
+        ". Only when named in `sources`: " +
+        Object.values(SOURCES)
+          .filter((s) => s.optIn)
           .map((s) => `'${s.name}' (${s.coverage})`)
           .join("; ") +
         ". Optionally pass `companies` to also read specific Greenhouse/Lever company boards, " +

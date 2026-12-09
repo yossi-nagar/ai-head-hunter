@@ -60,12 +60,16 @@ describe("runHunt", () => {
     expect(JSON.parse(await readFile(report.file!, "utf8")).results).toHaveLength(3);
   });
 
-  it("gives only the orchestrator tools, and only search tools", async () => {
+  it("gives only the orchestrator tools: job alerts by default, job boards only with web", async () => {
     const { specs, runAgent } = fakeAgents([90, 90, 90]);
-    await runHunt({ ...req, sample: false }, { runAgent });
-    expect(specs[0]!.allowedTools).toEqual(["mcp__jobs__fetch_postings", "mcp__jobs__fetch_job_alerts"]);
+    await runHunt({ ...req, sample: false, web: true }, { runAgent });
+    expect(specs[0]!.allowedTools).toEqual(["mcp__jobs__fetch_job_alerts", "mcp__jobs__fetch_postings"]);
     expect(specs[0]!.hiddenTools).toContain("mcp__jobs__get_postings");
     expect(specs[0]!.hiddenTools).not.toContain("mcp__jobs__fetch_postings");
+    const alertsOnly = fakeAgents([], () => []);
+    await runHunt({ ...req, sample: false }, { runAgent: alertsOnly.runAgent }).catch(() => undefined);
+    expect(alertsOnly.specs[0]!.allowedTools).toEqual(["mcp__jobs__fetch_job_alerts"]);
+    expect(alertsOnly.specs[0]!.hiddenTools).toContain("mcp__jobs__fetch_postings");
     expect(specs.slice(1).every((s) => !s.allowedTools && !s.mcpServers)).toBe(true);
   });
 

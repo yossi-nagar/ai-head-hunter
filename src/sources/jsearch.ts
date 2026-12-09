@@ -30,6 +30,8 @@ function datePosted(days?: number): string {
 export const jsearch: Source = {
   name: "jsearch",
   kind: "search",
+  // Paid API with worldwide results: only when asked for by name.
+  optIn: true,
   coverage: "All employers, any country (LinkedIn, Indeed, Glassdoor, company sites via Google for Jobs). Needs RAPIDAPI_KEY.",
   unavailable: () => (process.env.RAPIDAPI_KEY ? undefined : "RAPIDAPI_KEY is not set"),
   async fetch(opts, fetchImpl = fetch) {

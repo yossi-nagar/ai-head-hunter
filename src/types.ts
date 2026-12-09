@@ -56,6 +56,8 @@ export interface Source {
   kind: "search" | "board" | "offline";
   /** Shown in tool output so the agent/user knows what each source covers. */
   coverage: string;
+  /** Searched only when named in `sources`, never by default. */
+  optIn?: boolean;
   /** Returns a reason string if the source can't be used right now (e.g. missing API key). */
   unavailable?: () => string | undefined;
   fetch: (opts: SearchOptions, fetchImpl?: typeof fetch) => Promise<Posting[]>;

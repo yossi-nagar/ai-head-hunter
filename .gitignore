@@ -15,3 +15,6 @@ data/cv.*
 !data/cv.example.md
 data/results/
 data/traces/
+data/reports/
+data/scores.json
+data/watch-state.json
